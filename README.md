@@ -3,6 +3,7 @@
 Sistema integral de punto de venta y back-office para cafeterías: ventas en mesa y para llevar, comanda de cocina, inventario, promociones, fidelidad, gastos del día y reportes.
 
 **Documentación completa:** [DOCUMENTACION.md](DOCUMENTACION.md)  
+**Guía para el equipo (inventario y módulos):** [docs/GUIA_USUARIO.md](docs/GUIA_USUARIO.md)  
 **Desarrollo local:** [ENTORNO_LOCAL_Y_PRODUCCION.md](ENTORNO_LOCAL_Y_PRODUCCION.md)  
 **Impresión tablet Android:** [IMPRESION_TABLET.md](IMPRESION_TABLET.md)
 

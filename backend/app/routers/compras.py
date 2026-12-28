@@ -67,7 +67,10 @@ def registrar_compra(
         db.add(detalle)
 
         # Aumentar stock
-        insumo.stock_actual = float(insumo.stock_actual) + float(item.cantidad)
+        from app.services.inventario_service import sync_stock_total
+
+        insumo.stock_bodega = float(insumo.stock_bodega or 0) + float(item.cantidad)
+        sync_stock_total(insumo)
 
         # Registrar movimiento
         mov = MovimientoInventarioModel(

@@ -5,7 +5,11 @@ from app.models.models import CategoriaModel, ProductoModel , InsumoModel
 from app.schemas.productos import (
     CategoriaCreate, CategoriaUpdate, Categoria,
     ProductoCreate, ProductoUpdate, Producto,
-    InsumoCreate, InsumoUpdate, Insumo, InsumoActualizado,
+    InsumoCreate,
+    InsumoUpdate,
+    Insumo,
+    InsumoActualizado,
+    InsumoTraspasoRequest,
     ParaLlevarConfigUpdate,
 )
 from app.services import RecetaService
@@ -234,49 +238,77 @@ def eliminar_producto(id_producto: int, db: Session = Depends(get_db)):
 # ============================
 # INSUMOS
 # ============================
+def _insumo_a_schema(insumo: InsumoModel) -> Insumo:
+    return Insumo(
+        id_insumo=insumo.id_insumo,
+        nombre=insumo.nombre,
+        unidad=insumo.unidad,
+        stock_bodega=float(insumo.stock_bodega or 0),
+        stock_cafeteria=float(insumo.stock_cafeteria or 0),
+        stock_actual=float(insumo.stock_actual or 0),
+        stock_minimo=float(insumo.stock_minimo or 0),
+        costo_unitario=float(insumo.costo_unitario) if insumo.costo_unitario is not None else None,
+    )
+
+
+def _stocks_desde_payload(data: InsumoCreate | InsumoUpdate) -> tuple[float, float]:
+    bodega = float(getattr(data, "stock_bodega", 0) or 0)
+    cafeteria = float(getattr(data, "stock_cafeteria", 0) or 0)
+    if bodega == 0 and cafeteria == 0 and float(data.stock_actual or 0) > 0:
+        cafeteria = float(data.stock_actual)
+    return bodega, cafeteria
+
+
 @router.post("/insumos", response_model=Insumo, dependencies=_insumos_admin)
 def crear_insumo(data: InsumoCreate, db: Session = Depends(get_db)):
+    from app.services.inventario_service import sync_stock_total
+
     if not data.nombre or data.nombre.strip() == "":
         raise DatosInvalidosException("El nombre del insumo es requerido")
     
     if not data.unidad or data.unidad.strip() == "":
         raise DatosInvalidosException("La unidad del insumo es requerida")
-    
-    if data.stock_minimo < 0 or data.stock_actual < 0:
+
+    bodega, cafeteria = _stocks_desde_payload(data)
+    if data.stock_minimo < 0 or bodega < 0 or cafeteria < 0:
         raise DatosInvalidosException("Stock no puede ser negativo")
     
     nuevo_insumo = InsumoModel(
         nombre=data.nombre.strip(),
         unidad=data.unidad.strip(),
-        stock_actual=data.stock_actual,
+        stock_bodega=bodega,
+        stock_cafeteria=cafeteria,
         stock_minimo=data.stock_minimo,
         costo_unitario=data.costo_unitario,
     )
+    sync_stock_total(nuevo_insumo)
     db.add(nuevo_insumo)
     db.commit()
     db.refresh(nuevo_insumo)
-    return nuevo_insumo
+    return _insumo_a_schema(nuevo_insumo)
 
 @router.get("/insumos", response_model=list[Insumo], dependencies=_insumos_admin)
 def listar_insumos(db: Session = Depends(get_db)):
-    return db.query(InsumoModel).all()
+    return [_insumo_a_schema(i) for i in db.query(InsumoModel).all()]
 
 @router.get("/insumos/{id_insumo}", response_model=Insumo, dependencies=_insumos_admin)
 def obtener_insumo(id_insumo: int, db: Session = Depends(get_db)):
     insumo = db.query(InsumoModel).filter(InsumoModel.id_insumo == id_insumo).first()
     if not insumo:
         raise RecursoNoEncontradoException("Insumo no encontrado")
-    return insumo
+    return _insumo_a_schema(insumo)
 
 @router.put("/insumos/{id_insumo}", response_model=InsumoActualizado, dependencies=_insumos_admin)
 def actualizar_insumo(id_insumo: int, data: InsumoUpdate, db: Session = Depends(get_db)):
+    from app.services.inventario_service import sync_stock_total
     if not data.nombre or data.nombre.strip() == "":
         raise DatosInvalidosException("El nombre del insumo es requerido")
     
     if not data.unidad or data.unidad.strip() == "":
         raise DatosInvalidosException("La unidad del insumo es requerida")
     
-    if data.stock_minimo < 0 or data.stock_actual < 0:
+    bodega, cafeteria = _stocks_desde_payload(data)
+    if data.stock_minimo < 0 or bodega < 0 or cafeteria < 0:
         raise DatosInvalidosException("Stock no puede ser negativo")
     
     insumo = db.query(InsumoModel).filter(InsumoModel.id_insumo == id_insumo).first()
@@ -288,9 +320,11 @@ def actualizar_insumo(id_insumo: int, data: InsumoUpdate, db: Session = Depends(
     
     insumo.nombre = data.nombre.strip()
     insumo.unidad = data.unidad.strip()
-    insumo.stock_actual = data.stock_actual
+    insumo.stock_bodega = bodega
+    insumo.stock_cafeteria = cafeteria
     insumo.stock_minimo = data.stock_minimo
     insumo.costo_unitario = data.costo_unitario
+    sync_stock_total(insumo)
     db.commit()
     db.refresh(insumo)
 
@@ -300,15 +334,33 @@ def actualizar_insumo(id_insumo: int, data: InsumoUpdate, db: Session = Depends(
         db.commit()
         productos_actualizados = resultado["productos_precio_actualizados"]
 
+    base = _insumo_a_schema(insumo)
     return InsumoActualizado(
-        id_insumo=insumo.id_insumo,
-        nombre=insumo.nombre,
-        unidad=insumo.unidad,
-        stock_actual=float(insumo.stock_actual),
-        stock_minimo=float(insumo.stock_minimo),
-        costo_unitario=float(insumo.costo_unitario) if insumo.costo_unitario is not None else None,
+        **base.model_dump(),
         productos_precio_actualizados=productos_actualizados,
     )
+
+
+@router.post(
+    "/insumos/{id_insumo}/traspaso",
+    response_model=Insumo,
+    dependencies=_insumos_admin,
+)
+def traspaso_insumo_bodega_a_cafeteria(
+    id_insumo: int,
+    data: InsumoTraspasoRequest,
+    db: Session = Depends(get_db),
+):
+    from app.services.inventario_service import traspaso_bodega_a_cafeteria
+
+    insumo = db.query(InsumoModel).filter(InsumoModel.id_insumo == id_insumo).first()
+    if not insumo:
+        raise RecursoNoEncontradoException("Insumo no encontrado")
+    traspaso_bodega_a_cafeteria(db, insumo, float(data.cantidad))
+    db.commit()
+    db.refresh(insumo)
+    return _insumo_a_schema(insumo)
+
 
 @router.delete("/insumos/{id_insumo}", dependencies=_insumos_admin)
 def eliminar_insumo(id_insumo: int, db: Session = Depends(get_db)):

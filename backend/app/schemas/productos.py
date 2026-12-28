@@ -47,6 +47,8 @@ class ParaLlevarConfigUpdate(BaseModel):
 class InsumoBase(BaseModel):
     nombre: str
     unidad: str
+    stock_bodega: float = 0
+    stock_cafeteria: float = 0
     stock_actual: float = 0
     stock_minimo: float = 0
     costo_unitario: Optional[float] = None
@@ -62,6 +64,10 @@ class Insumo(InsumoBase):
 
     class Config:
         from_attributes = True
+
+
+class InsumoTraspasoRequest(BaseModel):
+    cantidad: float
 
 
 class InsumoActualizado(Insumo):

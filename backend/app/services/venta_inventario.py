@@ -14,6 +14,7 @@ from app.models import (
     RecetaModel,
 )
 from app.schemas.ventas import ExtraVentaLinea
+from app.services.inventario_service import stock_disponible_venta, sync_stock_total
 from app.utils.timezone_mx import now_utc_naive
 
 
@@ -92,18 +93,25 @@ def revisar_stock_venta(db: Session, detalles) -> tuple[list[str], list[dict]]:
         insumo = insumos.get(id_insumo)
         if not insumo:
             continue
-        disponible = float(insumo.stock_actual)
+        disponible = stock_disponible_venta(insumo)
+        bodega = float(insumo.stock_bodega or 0)
         if disponible < requerido:
             fila = {
                 "id_insumo": id_insumo,
                 "nombre": insumo.nombre,
                 "disponible": disponible,
                 "requerido": requerido,
+                "stock_bodega": bodega,
             }
             detalle.append(fila)
+            extra = (
+                f" En bodega hay {bodega}; traspasa a cafetería si aplica."
+                if bodega > 0
+                else ""
+            )
             advertencias.append(
-                f"Stock insuficiente de '{insumo.nombre}'. "
-                f"Disponible: {disponible}, Requerido: {requerido}"
+                f"Stock insuficiente en cafetería de '{insumo.nombre}'. "
+                f"Disponible: {disponible}, Requerido: {requerido}.{extra}"
             )
     return advertencias, detalle
 
@@ -124,13 +132,14 @@ def descontar_stock_venta(db: Session, venta_id: int, detalles) -> None:
         if not insumo:
             continue
         cantidad_total = consumo[id_insumo]
-        insumo.stock_actual = float(insumo.stock_actual) - cantidad_total
+        insumo.stock_cafeteria = float(insumo.stock_cafeteria or 0) - cantidad_total
+        sync_stock_total(insumo)
         db.add(
             MovimientoInventarioModel(
                 id_insumo=id_insumo,
                 tipo="SALIDA",
                 cantidad=cantidad_total,
-                motivo="VENTA",
+                motivo="VENTA_CAFETERIA",
                 referencia=ref,
                 fecha_hora=ahora,
             )

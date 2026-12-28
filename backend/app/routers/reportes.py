@@ -518,6 +518,8 @@ def consumo_insumos(fecha: date, db: Session = Depends(get_db)):
             InsumoModel.id_insumo,
             InsumoModel.nombre,
             InsumoModel.unidad,
+            InsumoModel.stock_bodega,
+            InsumoModel.stock_cafeteria,
             InsumoModel.stock_actual,
             InsumoModel.stock_minimo,
             func.coalesce(
@@ -541,6 +543,8 @@ def consumo_insumos(fecha: date, db: Session = Depends(get_db)):
             InsumoModel.id_insumo,
             InsumoModel.nombre,
             InsumoModel.unidad,
+            InsumoModel.stock_bodega,
+            InsumoModel.stock_cafeteria,
             InsumoModel.stock_actual,
             InsumoModel.stock_minimo,
         )
@@ -553,9 +557,11 @@ def consumo_insumos(fecha: date, db: Session = Depends(get_db)):
             "nombre": r.nombre,
             "unidad": r.unidad,
             "cantidad_consumida": float(r.cantidad_consumida),
-            "stock_actual": float(r.stock_actual),
+            "stock_bodega": float(r.stock_bodega or 0),
+            "stock_cafeteria": float(r.stock_cafeteria or 0),
+            "stock_actual": float(r.stock_actual or 0),
             "stock_minimo": float(r.stock_minimo),
-            "alerta": float(r.cantidad_consumida) >= float(r.stock_actual),
+            "alerta": float(r.stock_cafeteria or 0) <= float(r.stock_minimo or 0),
         }
         for r in filas
     ]

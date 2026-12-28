@@ -859,6 +859,22 @@ def aplicar_migraciones_sqlite():
             WHERE p2.id_venta = v.id_venta
         )""",
     ]
+    migraciones_inventario_dual_pg = [
+        "ALTER TABLE insumos ADD COLUMN IF NOT EXISTS stock_bodega NUMERIC(12, 3) DEFAULT 0",
+        "ALTER TABLE insumos ADD COLUMN IF NOT EXISTS stock_cafeteria NUMERIC(12, 3) DEFAULT 0",
+        """UPDATE insumos SET stock_cafeteria = COALESCE(stock_actual, 0), stock_bodega = 0
+           WHERE COALESCE(stock_bodega, 0) = 0 AND COALESCE(stock_cafeteria, 0) = 0
+           AND COALESCE(stock_actual, 0) <> 0""",
+        "UPDATE insumos SET stock_actual = COALESCE(stock_bodega, 0) + COALESCE(stock_cafeteria, 0)",
+    ]
+    migraciones_inventario_dual_sqlite = [
+        "ALTER TABLE insumos ADD COLUMN stock_bodega NUMERIC(12, 3) DEFAULT 0",
+        "ALTER TABLE insumos ADD COLUMN stock_cafeteria NUMERIC(12, 3) DEFAULT 0",
+        """UPDATE insumos SET stock_cafeteria = COALESCE(stock_actual, 0), stock_bodega = 0
+           WHERE COALESCE(stock_bodega, 0) = 0 AND COALESCE(stock_cafeteria, 0) = 0
+           AND COALESCE(stock_actual, 0) <> 0""",
+        "UPDATE insumos SET stock_actual = COALESCE(stock_bodega, 0) + COALESCE(stock_cafeteria, 0)",
+    ]
     migraciones = (
         migraciones_postgres + migraciones_sqlite_extras + migraciones_promos
         + migraciones_fidelidad_pg + migraciones_pedidos_pg + migraciones_comanda_tiempos_pg
@@ -867,6 +883,7 @@ def aplicar_migraciones_sqlite():
         + migraciones_seguridad_pg
         + migraciones_cancelacion_pg
         + migraciones_caja_pg
+        + migraciones_inventario_dual_pg
         if dialect == "postgresql"
         else migraciones_sqlite + migraciones_sqlite_extras + migraciones_sqlite_promos
         + migraciones_fidelidad_sqlite + migraciones_pedidos_sqlite + migraciones_comanda_tiempos_sqlite
@@ -875,6 +892,7 @@ def aplicar_migraciones_sqlite():
         + migraciones_seguridad_sqlite
         + migraciones_cancelacion_sqlite
         + migraciones_caja_sqlite
+        + migraciones_inventario_dual_sqlite
     )
     for sql in migraciones:
         try:

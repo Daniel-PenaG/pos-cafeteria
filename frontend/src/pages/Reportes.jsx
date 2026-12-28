@@ -935,8 +935,10 @@ export default function Reportes() {
               <tr>
                 <th>Insumo</th>
                 <th>Cantidad consumida</th>
-                <th>Stock actual</th>
-                <th>Stock mínimo</th>
+                <th>Bodega</th>
+                <th>Cafetería</th>
+                <th>Total</th>
+                <th>Mín. cafetería</th>
                 <th>Alerta</th>
               </tr>
             </thead>
@@ -945,6 +947,8 @@ export default function Reportes() {
                 <tr key={i.id_insumo}>
                   <td>{i.nombre}</td>
                   <td>{i.cantidad_consumida}</td>
+                  <td>{i.stock_bodega ?? "—"}</td>
+                  <td>{i.stock_cafeteria ?? i.stock_actual}</td>
                   <td>{i.stock_actual}</td>
                   <td>{i.stock_minimo}</td>
                   <td>{i.alerta ? "⚠ Bajo stock" : ""}</td>

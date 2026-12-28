@@ -36,3 +36,12 @@ export async function deleteInsumo(id) {
   });
   return res.data;
 }
+
+export async function traspasoInsumoBodegaACafeteria(idInsumo, cantidad) {
+  const res = await api.post(
+    `/catalogo/insumos/${idInsumo}/traspaso`,
+    { cantidad: Number(cantidad) },
+    { headers: getAuthHeader() }
+  );
+  return res.data;
+}

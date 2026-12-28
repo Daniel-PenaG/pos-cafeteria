@@ -4,6 +4,7 @@ import {
   createInsumo,
   updateInsumo,
   deleteInsumo,
+  traspasoInsumoBodegaACafeteria,
 } from "../services/insumosService";
 import PageHeader from "../components/PageHeader";
 import {
@@ -71,8 +72,11 @@ export default function Insumos() {
   const [unidad, setUnidad] = useState("g");
   const [unidadOtra, setUnidadOtra] = useState("");
   const [usarUnidadOtra, setUsarUnidadOtra] = useState(false);
-  const [stockActual, setStockActual] = useState("");
+  const [stockBodega, setStockBodega] = useState("");
+  const [stockCafeteria, setStockCafeteria] = useState("");
   const [stockMinimo, setStockMinimo] = useState("");
+  const [traspasoInsumo, setTraspasoInsumo] = useState(null);
+  const [cantidadTraspaso, setCantidadTraspaso] = useState("");
   const [costoUnitario, setCostoUnitario] = useState("");
   const [precioTotal, setPrecioTotal] = useState("");
   const [cantidadCompra, setCantidadCompra] = useState("");
@@ -87,7 +91,8 @@ export default function Insumos() {
     setUnidad("g");
     setUnidadOtra("");
     setUsarUnidadOtra(false);
-    setStockActual("");
+    setStockBodega("");
+    setStockCafeteria("");
     setStockMinimo("");
     setCostoUnitario("");
     setPrecioTotal("");
@@ -113,7 +118,8 @@ export default function Insumos() {
       setUsarUnidadOtra(true);
       setUnidadOtra(u);
     }
-    setStockActual(numberInputFromApi(insumo.stock_actual));
+    setStockBodega(numberInputFromApi(insumo.stock_bodega));
+    setStockCafeteria(numberInputFromApi(insumo.stock_cafeteria));
     setStockMinimo(numberInputFromApi(insumo.stock_minimo));
     setCostoUnitario(numberInputFromApi(insumo.costo_unitario));
     setShowModal(true);
@@ -144,7 +150,8 @@ export default function Insumos() {
       return;
     }
 
-    const stock = parseNumberField(stockActual, 0);
+    const bodega = parseNumberField(stockBodega, 0);
+    const cafeteria = parseNumberField(stockCafeteria, 0);
     const minimo = parseNumberField(stockMinimo, 0);
 
     let costo;
@@ -166,8 +173,8 @@ export default function Insumos() {
       }
     }
 
-    if (stock < 0) {
-      alert("El stock actual debe ser un número mayor o igual a 0");
+    if (bodega < 0 || cafeteria < 0) {
+      alert("El stock en bodega y cafetería debe ser mayor o igual a 0");
       return;
     }
     if (minimo < 0) {
@@ -187,7 +194,9 @@ export default function Insumos() {
     const payload = {
       nombre: nombre.trim(),
       unidad: unidadFinal,
-      stock_actual: stock,
+      stock_bodega: bodega,
+      stock_cafeteria: cafeteria,
+      stock_actual: bodega + cafeteria,
       stock_minimo: minimo,
       costo_unitario: costo,
     };
@@ -235,13 +244,32 @@ export default function Insumos() {
   };
 
   const stockBajo = (insumo) =>
-    Number(insumo.stock_actual) <= Number(insumo.stock_minimo);
+    Number(insumo.stock_cafeteria ?? insumo.stock_actual) <= Number(insumo.stock_minimo);
+
+  const handleTraspaso = async (e) => {
+    e.preventDefault();
+    if (!traspasoInsumo) return;
+    const cant = parseFloat(cantidadTraspaso);
+    if (!cantidadTraspaso || isNaN(cant) || cant <= 0) {
+      alert("Indica una cantidad mayor a 0");
+      return;
+    }
+    try {
+      await traspasoInsumoBodegaACafeteria(traspasoInsumo.id_insumo, cant);
+      setTraspasoInsumo(null);
+      setCantidadTraspaso("");
+      await loadInsumos();
+      alert("Traspaso registrado (bodega → cafetería)");
+    } catch (err) {
+      alert(err.response?.data?.detail || "No se pudo traspasar");
+    }
+  };
 
   return (
     <div className="page">
       <PageHeader
         title="Insumos"
-        subtitle="Materia prima para recetas y reabastecimiento"
+        subtitle="Bodega (compras) y cafetería (ventas). Traspasa antes de usar en mostrador."
       >
         <button type="button" className="btn btn--primary" onClick={openNewModal}>
           Nuevo insumo
@@ -258,8 +286,10 @@ export default function Insumos() {
                 <th>ID</th>
                 <th>Nombre</th>
                 <th>Unidad</th>
-                <th>Stock actual</th>
-                <th>Stock mínimo</th>
+                <th>Bodega</th>
+                <th>Cafetería</th>
+                <th>Total</th>
+                <th>Mín. cafetería</th>
                 <th>Costo unitario</th>
                 <th>Estado</th>
                 <th>Acciones</th>
@@ -268,7 +298,7 @@ export default function Insumos() {
           <tbody>
             {insumos.length === 0 ? (
               <tr>
-                <td colSpan="8" className="empty-state">
+                <td colSpan="10" className="empty-state">
                   No hay insumos registrados
                 </td>
               </tr>
@@ -278,6 +308,8 @@ export default function Insumos() {
                   <td>{i.id_insumo}</td>
                   <td>{i.nombre}</td>
                   <td>{i.unidad}</td>
+                  <td>{Number(i.stock_bodega ?? 0)}</td>
+                  <td>{Number(i.stock_cafeteria ?? i.stock_actual)}</td>
                   <td>{Number(i.stock_actual)}</td>
                   <td>{Number(i.stock_minimo)}</td>
                   <td>${Number(i.costo_unitario ?? 0).toFixed(4)}</td>
@@ -292,6 +324,17 @@ export default function Insumos() {
                   </td>
                   <td>
                     <div className="btn-group">
+                      <button
+                        type="button"
+                        className="btn btn--accent btn--sm"
+                        onClick={() => {
+                          setTraspasoInsumo(i);
+                          setCantidadTraspaso("");
+                        }}
+                        title="Mover de bodega a cafetería"
+                      >
+                        Traspaso
+                      </button>
                       <button
                         type="button"
                         className="btn btn--secondary btn--sm"
@@ -377,23 +420,42 @@ export default function Insumos() {
                 )}
               </div>
 
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "1fr 1fr 1fr",
+                  gap: 12,
+                }}
+              >
                 <div>
                   <label style={{ display: "block", marginBottom: 6 }}>
-                    Stock actual
+                    Stock bodega
                   </label>
                   <input
                     type="number"
                     min="0"
                     step="0.001"
-                    value={stockActual}
-                    onChange={(e) => setStockActual(e.target.value)}
-                    placeholder="Ej. 100"
+                    value={stockBodega}
+                    onChange={(e) => setStockBodega(e.target.value)}
+                    placeholder="Reserva / compras"
                   />
                 </div>
                 <div>
                   <label style={{ display: "block", marginBottom: 6 }}>
-                    Stock mínimo
+                    Stock cafetería
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.001"
+                    value={stockCafeteria}
+                    onChange={(e) => setStockCafeteria(e.target.value)}
+                    placeholder="En mostrador"
+                  />
+                </div>
+                <div>
+                  <label style={{ display: "block", marginBottom: 6 }}>
+                    Mín. en cafetería
                   </label>
                   <input
                     type="number"
@@ -401,10 +463,14 @@ export default function Insumos() {
                     step="0.001"
                     value={stockMinimo}
                     onChange={(e) => setStockMinimo(e.target.value)}
-                    placeholder="Ej. 10"
+                    placeholder="Alerta stock bajo"
                   />
                 </div>
               </div>
+              <p style={{ fontSize: 12, color: "#6b7280", margin: "8px 0 0" }}>
+                Las <strong>compras</strong> suman en bodega. Las <strong>ventas</strong> restan
+                de cafetería. Usa Traspaso en la lista para llevar producto a mostrador.
+              </p>
 
               <div
                 style={{
@@ -503,6 +569,44 @@ export default function Insumos() {
                 </button>
                 <button type="submit" className="btn btn--primary">
                   {editing ? "Actualizar" : "Guardar"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {traspasoInsumo && (
+        <div className="modal-overlay">
+          <div className="modal-box">
+            <h2>Traspaso a cafetería</h2>
+            <p style={{ marginBottom: 12 }}>
+              <strong>{traspasoInsumo.nombre}</strong> — en bodega:{" "}
+              {Number(traspasoInsumo.stock_bodega ?? 0)}
+            </p>
+            <form onSubmit={handleTraspaso}>
+              <label style={{ display: "block", marginBottom: 8 }}>
+                Cantidad a mover a mostrador
+              </label>
+              <input
+                type="number"
+                min="0.001"
+                step="0.001"
+                value={cantidadTraspaso}
+                onChange={(e) => setCantidadTraspaso(e.target.value)}
+                required
+                autoFocus
+              />
+              <div className="modal-footer" style={{ marginTop: 16 }}>
+                <button
+                  type="button"
+                  className="btn btn--secondary"
+                  onClick={() => setTraspasoInsumo(null)}
+                >
+                  Cancelar
+                </button>
+                <button type="submit" className="btn btn--primary">
+                  Confirmar traspaso
                 </button>
               </div>
             </form>

@@ -66,7 +66,7 @@ export default function Compras() {
     <div className="page">
       <PageHeader
         title="Compras"
-        subtitle="Reabastecimiento de insumos con proveedor"
+        subtitle="La mercancía entra a bodega; traspasa a cafetería en Insumos"
       />
 
       <section className="section" style={{ marginBottom: "1.5rem" }}>
