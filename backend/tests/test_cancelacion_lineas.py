@@ -163,7 +163,10 @@ def test_disminuir_cantidad_antes_de_comanda(client, auth_headers):
         json={"cantidad": 1, "cantidad_actual": 2},
     )
     assert patch.status_code == 200, patch.text
-    assert patch.json()["cantidad"] == 1
+    body = patch.json()
+    assert body.get("id_pedido")
+    linea = next(l for l in body["lineas"] if l["id_detalle_pedido"] == lid)
+    assert linea["cantidad"] == 1
 
 
 def test_linea_enviada_no_se_borra_silenciosamente(client, auth_headers):

@@ -192,7 +192,7 @@ def agregar_combo(
     )
 
 
-@router.patch("/lineas/{id_detalle_pedido}", response_model=DetallePedidoLinea)
+@router.patch("/lineas/{id_detalle_pedido}", response_model=Pedido)
 def actualizar_linea(
     id_detalle_pedido: int,
     data: PedidoLineaUpdate,
@@ -204,6 +204,10 @@ def actualizar_linea(
         raise RecursoNoEncontradoException("Línea no encontrada")
     if not pedido:
         raise RecursoNoEncontradoException("Pedido no encontrado")
+    if data.cantidad is None and data.comentario is None:
+        raise DatosInvalidosException("Indica cantidad o comentario")
+    if data.cantidad is not None and data.cantidad < 1:
+        raise DatosInvalidosException("Cantidad inválida")
     exigir_modulo_pedido(current, bool(pedido.para_llevar))
     actualizar_linea_no_enviada(
         db,
@@ -212,12 +216,6 @@ def actualizar_linea(
         cantidad=data.cantidad,
         cantidad_actual=data.cantidad_actual,
     )
-    if data.cantidad is None and data.comentario is None:
-        raise DatosInvalidosException("Indica cantidad o comentario")
-
-    if data.cantidad is not None:
-        if data.cantidad < 1:
-            raise DatosInvalidosException("Cantidad inválida")
 
     if data.comentario is not None:
         comentario = (data.comentario or "").strip() or None
@@ -240,21 +238,25 @@ def actualizar_linea(
 
     if data.cantidad is None:
         db.commit()
-        db.refresh(detalle)
-        return _detalle_a_dict(detalle)
+    else:
+        if float(data.cantidad) < float(detalle.cantidad_lista or 0):
+            detalle.cantidad_lista = data.cantidad
+        detalle.cantidad = data.cantidad
+        from app.services.pedido_service import recalcular_promociones_pedido
 
-    if float(data.cantidad) < float(detalle.cantidad_lista or 0):
-        detalle.cantidad_lista = data.cantidad
+        recalcular_promociones_pedido(db, pedido)
 
-    detalle.cantidad = data.cantidad
-    from app.services.pedido_service import recalcular_promociones_pedido
+    id_pedido = pedido.id_pedido
+    pedido = (
+        db.query(PedidoModel)
+        .options(joinedload(PedidoModel.detalles))
+        .filter(PedidoModel.id_pedido == id_pedido)
+        .first()
+    )
+    return pedido_respuesta_lectura(db, pedido)
 
-    recalcular_promociones_pedido(db, pedido)
-    db.refresh(detalle)
-    return _detalle_a_dict(detalle)
 
-
-@router.delete("/lineas/{id_detalle_pedido}")
+@router.delete("/lineas/{id_detalle_pedido}", response_model=Pedido)
 def eliminar_linea(
     id_detalle_pedido: int,
     db: Session = Depends(get_db),

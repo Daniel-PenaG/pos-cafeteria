@@ -25,6 +25,7 @@ Rama: `performance/agregar-producto-pedido`
 | API | `GET /ventas/productos/{id}/contexto` — producto, extras, promociones, paquetes, `calculo_inicial` |
 | POST línea | Respuesta `Pedido` completo (no solo la línea) |
 | POST combo | Respuesta `Pedido` completo, un commit |
+| PATCH / DELETE línea | Respuesta `Pedido` completo; frontend sin `GET` extra |
 | GET pedido | `pedido_respuesta_lectura()` — recalcula para mostrar, **sin commit** |
 | Frontend | Modal inmediato + “Cargando opciones…” + caché por producto |
 | Frontend | `setPedido(respuestaPOST)` sin GET posterior |
@@ -40,6 +41,7 @@ Rama: `performance/agregar-producto-pedido`
 | Abrir producto (sin promo/combo previo) | 3–4 (`opciones` + `extras` + `aplicables` + `calcular`) | **1** (`contexto`); `calcular` solo si cambian qty/extras/promo |
 | Abrir producto (con diálogo promo) | 1 (`opciones`) + luego 3 al abrir modal | **1** (`contexto`, cacheable) |
 | Agregar producto (camino crítico) | **3** bloqueantes (`POST lineas` + `GET mesa` + `GET activos`) | **1** bloqueante (`POST lineas` → pedido) |
+| Cambiar cantidad / comentario / quitar línea | **2** (`PATCH` o `DELETE` + `GET mesa`) | **1** (`PATCH` / `DELETE` → pedido completo) |
 | Refresh mesas tras agregar | Bloqueante (`await`) | Segundo plano (no bloquea UI) |
 
 *Tiempos wall-clock dependen de red/local/staging; no se inventan ms aquí. Medir con DevTools Network en entorno objetivo.*

@@ -1,6 +1,9 @@
 import { useEffect, useState, useMemo, useCallback, useRef } from "react";
 import { useSearchParams } from "react-router-dom";
-import { getProductoContexto } from "../services/productoContextoService";
+import {
+  getCachedProductoContexto,
+  getProductoContexto,
+} from "../services/productoContextoService";
 import {
   getPedidoMesa,
   agregarMesa,
@@ -771,6 +774,11 @@ export default function Ventas({ modoParaLlevar = false }) {
     abrirModalProducto(producto);
   };
 
+  const prefetchContextoProducto = useCallback((idProducto) => {
+    if (!idProducto || getCachedProductoContexto(idProducto)) return;
+    getProductoContexto(idProducto).catch(() => {});
+  }, []);
+
   const handleProductoClick = async (producto) => {
     if (!numeroMesa) {
       toastError(modoParaLlevar ? "Espera a que cargue el pedido" : "Primero selecciona el número de mesa");
@@ -967,11 +975,11 @@ export default function Ventas({ modoParaLlevar = false }) {
     }
 
     try {
-      await actualizarLineaPedido(idDetalle, {
+      const pedidoActualizado = await actualizarLineaPedido(idDetalle, {
         cantidad: cant,
         cantidad_actual: linea?.cantidad,
       });
-      await cargarPedidoMesa(numeroMesa, modoParaLlevar);
+      aplicarPedidoServidor(pedidoActualizado);
       return true;
     } catch (err) {
       if (debeRefrescarPedidoPorConflicto(err) && numeroMesa) {
@@ -1024,8 +1032,8 @@ export default function Ventas({ modoParaLlevar = false }) {
     const actual = (linea?.comentario || "").trim() || null;
     if (nuevo === actual) return;
     try {
-      await actualizarLineaPedido(idDetalle, { comentario: nuevo });
-      await cargarPedidoMesa(numeroMesa, modoParaLlevar);
+      const pedidoActualizado = await actualizarLineaPedido(idDetalle, { comentario: nuevo });
+      aplicarPedidoServidor(pedidoActualizado);
     } catch (err) {
       toastError(formatApiError(err, "Error al actualizar comentario"));
     }
@@ -1036,6 +1044,7 @@ export default function Ventas({ modoParaLlevar = false }) {
     pedidoEpochRef.current += 1;
     setPedido(pedidoActualizado);
     setCantidadEdit({});
+    actualizarMesasTrasAgregar(pedidoActualizado);
   };
 
   const eliminarDelCarrito = async (idDetalle) => {
@@ -1053,8 +1062,8 @@ export default function Ventas({ modoParaLlevar = false }) {
     }
     setQuitandoId(idDetalle);
     try {
-      await eliminarLineaPedido(idDetalle);
-      await cargarPedidoMesa(numeroMesa, modoParaLlevar);
+      const pedidoActualizado = await eliminarLineaPedido(idDetalle);
+      aplicarPedidoServidor(pedidoActualizado);
     } catch (err) {
       if (debeRefrescarPedidoPorConflicto(err)) {
         toastError(formatApiError(err, "Actualiza el pedido"));
@@ -1457,6 +1466,7 @@ export default function Ventas({ modoParaLlevar = false }) {
                               <button
                                 type="button"
                                 className="ventas-producto-item"
+                                onPointerEnter={() => prefetchContextoProducto(p.id_producto)}
                                 onClick={() => handleProductoClick(p)}
                                 disabled={
                                   !ventasHabilitadas ||

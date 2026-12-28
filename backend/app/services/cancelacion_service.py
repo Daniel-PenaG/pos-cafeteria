@@ -77,6 +77,8 @@ def eliminar_linea_no_enviada(
     id_detalle: int,
     current: UsuarioModel,
 ) -> dict:
+    from app.services.pedido_service import pedido_respuesta_lectura, recalcular_promociones_pedido
+
     pedido, detalle = lock_pedido_y_detalle(db, id_detalle)
     if not detalle:
         raise RecursoNoEncontradoException("Línea no encontrada")
@@ -86,6 +88,7 @@ def eliminar_linea_no_enviada(
         raise DatosInvalidosException(MSG_ENVIADA)
     if getattr(detalle, "estado_linea", ESTADO_ACTIVA) == ESTADO_CANCELADA:
         raise DatosInvalidosException(MSG_LINEA_CANCELADA)
+    id_pedido = pedido.id_pedido
     try:
         desvincular_operaciones(db, id_detalle)
         db.delete(detalle)
@@ -93,7 +96,18 @@ def eliminar_linea_no_enviada(
     except Exception:
         db.rollback()
         raise
-    return {"ok": True}
+    from app.models.models import PedidoModel
+    from sqlalchemy.orm import joinedload
+
+    pedido = (
+        db.query(PedidoModel)
+        .options(joinedload(PedidoModel.detalles))
+        .filter(PedidoModel.id_pedido == id_pedido)
+        .first()
+    )
+    if pedido and pedido.detalles is not None:
+        recalcular_promociones_pedido(db, pedido)
+    return pedido_respuesta_lectura(db, pedido)
 
 
 def actualizar_linea_no_enviada(
