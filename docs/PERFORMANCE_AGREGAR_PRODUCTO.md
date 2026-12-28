@@ -42,6 +42,7 @@ Rama: `performance/agregar-producto-pedido`
 | Abrir producto (con diálogo promo) | 1 (`opciones`) + luego 3 al abrir modal | **1** (`contexto`, cacheable) |
 | Agregar producto (camino crítico) | **3** bloqueantes (`POST lineas` + `GET mesa` + `GET activos`) | **1** bloqueante (`POST lineas` → pedido) |
 | Cambiar cantidad / comentario / quitar línea | **2** (`PATCH` o `DELETE` + `GET mesa`) | **1** (`PATCH` / `DELETE` → pedido completo) |
+| Agregar al carrito (nuevo borrador local) | **1–2** por producto (`contexto` + `POST lineas`) | **0** al agregar; **lote** al confirmar comanda o al cobrar |
 | Refresh mesas tras agregar | Bloqueante (`await`) | Segundo plano (no bloquea UI) |
 
 *Tiempos wall-clock dependen de red/local/staging; no se inventan ms aquí. Medir con DevTools Network en entorno objetivo.*

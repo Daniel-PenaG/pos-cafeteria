@@ -85,6 +85,17 @@ import {
   requiereCancelacionEnviada,
 } from "../utils/lineaPedidoAccion";
 import { mergeMesaActivaFromPedido } from "../utils/ventasOperacionSync";
+import {
+  agregarLineaAlBorrador,
+  actualizarCantidadBorrador,
+  actualizarComentarioBorrador,
+  claveBorradorMesa,
+  entradaComboBorrador,
+  entradaLineaBorrador,
+  isLineaBorrador,
+  mergeCarritoConBorrador,
+  quitarLineaBorrador,
+} from "../utils/pedidoBorrador";
 import { bootstrapVentasShell } from "../services/ventasBootstrap";
 import {
   fetchMesasActivasCached,
@@ -207,14 +218,40 @@ export default function Ventas({ modoParaLlevar = false }) {
   const [lineaCancelar, setLineaCancelar] = useState(null);
   const [quitandoId, setQuitandoId] = useState(null);
   const [comentarioEdit, setComentarioEdit] = useState({});
+  /** Líneas nuevas solo en esta sesión; se envían al servidor al confirmar comanda o al cobrar. */
+  const [borradorPorClave, setBorradorPorClave] = useState({});
 
   const usuario = useAuthStore((s) => s.user);
   const admin = isAdmin(usuario?.rol);
   const [searchParams] = useSearchParams();
 
+  const borradorClave = useMemo(
+    () => claveBorradorMesa({ modoParaLlevar, numeroMesa }),
+    [modoParaLlevar, numeroMesa]
+  );
+  const borradorLineas = useMemo(
+    () => borradorPorClave[borradorClave] ?? [],
+    [borradorPorClave, borradorClave]
+  );
   const lineasPedido = pedido?.lineas;
-  const carrito = useMemo(() => lineasPedido ?? [], [lineasPedido]);
+  const carrito = useMemo(
+    () => mergeCarritoConBorrador(lineasPedido, borradorLineas),
+    [lineasPedido, borradorLineas]
+  );
   const carritoActivo = useMemo(() => lineasActivas(carrito), [carrito]);
+  const pedidoParaUi = useMemo(() => {
+    if (!pedido && borradorLineas.length === 0) return null;
+    const lineas = carrito;
+    const activas = lineasActivas(lineas);
+    return {
+      ...(pedido || {
+        numero_mesa: numeroMesa,
+        para_llevar: modoParaLlevar,
+      }),
+      lineas,
+      total: sumaImportes(activas),
+    };
+  }, [pedido, borradorLineas.length, carrito, numeroMesa, modoParaLlevar]);
 
   const total = useMemo(
     () => sumaImportes(carritoActivo),
@@ -272,49 +309,74 @@ export default function Ventas({ modoParaLlevar = false }) {
     [modoParaLlevar, numeroMesa]
   );
 
-  const agregarLineaConCalculo = useCallback(
-    async (producto, calculo, extras = [], cantidad = 1, comentario = null) => {
-      const payload = {
-        id_producto: producto.id_producto,
-        cantidad,
-        precio_unitario: Number(calculo.precio_unitario),
-        precio_original: Number(calculo.precio_original_unitario),
-        id_promocion: calculo.forzar_normal ? null : calculo.id_promocion,
-        sin_promocion: Boolean(calculo.forzar_normal),
-        extras,
-        enviar_comanda: false,
-        comentario: comentario?.trim() || null,
-      };
-      const fingerprint = fingerprintLinea({
-        numeroMesa,
-        paraLlevar: modoParaLlevar,
-        ...payload,
-      });
-      const store = intentStoreRef.current;
-      const operationId = store.beginIntent(fingerprint);
+  const sincronizarBorradorAlServidor = useCallback(async () => {
+    const key = claveBorradorMesa({ modoParaLlevar, numeroMesa });
+    const items = borradorPorClave[key] ?? [];
+    if (!items.length) return pedido;
+    if (!usuario?.id_usuario || !numeroMesa) {
+      throw new Error("Sin mesa o usuario");
+    }
+    const store = intentStoreRef.current;
+    let last = pedido;
+    for (const entry of items) {
+      const operationId = store.beginIntent(entry.fingerprint);
       try {
-        const pedidoActualizado = await withIntentRetry(() =>
-          agregarLineaPedido(
-            numeroMesa,
-            usuario.id_usuario,
-            { ...payload, operation_id: operationId },
-            modoParaLlevar
-          )
-        );
-        store.completeIntent(fingerprint);
-        pedidoEpochRef.current += 1;
-        setPedido(pedidoActualizado);
-        setCantidadEdit({});
-        actualizarMesasTrasAgregar(pedidoActualizado);
-        return pedidoActualizado;
+        if (entry.tipo === "combo") {
+          last = await withIntentRetry(() =>
+            agregarComboPedido(
+              numeroMesa,
+              usuario.id_usuario,
+              { ...entry.syncPayload, operation_id: operationId },
+              modoParaLlevar
+            )
+          );
+        } else {
+          last = await withIntentRetry(() =>
+            agregarLineaPedido(
+              numeroMesa,
+              usuario.id_usuario,
+              { ...entry.syncPayload, operation_id: operationId },
+              modoParaLlevar
+            )
+          );
+        }
+        store.completeIntent(entry.fingerprint);
       } catch (err) {
         if (!shouldKeepPendingKey(err)) {
-          store.completeIntent(fingerprint);
+          store.completeIntent(entry.fingerprint);
         }
         throw err;
       }
+    }
+    setBorradorPorClave((prev) => {
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+    return last;
+  }, [borradorPorClave, pedido, numeroMesa, usuario, modoParaLlevar]);
+
+  const agregarLineaConCalculo = useCallback(
+    (producto, calculo, extras = [], cantidad = 1, comentario = null) => {
+      const key = claveBorradorMesa({ modoParaLlevar, numeroMesa });
+      const entrada = entradaLineaBorrador({
+        producto,
+        calculo,
+        extras,
+        cantidad,
+        comentario,
+      });
+      setBorradorPorClave((prev) => ({
+        ...prev,
+        [key]: agregarLineaAlBorrador(prev[key], entrada, {
+          numeroMesa,
+          modoParaLlevar,
+        }),
+      }));
+      pedidoEpochRef.current += 1;
+      setCantidadEdit({});
     },
-    [numeroMesa, usuario, modoParaLlevar, actualizarMesasTrasAgregar]
+    [numeroMesa, modoParaLlevar]
   );
 
   const handleAgregarMesa = async () => {
@@ -390,6 +452,7 @@ export default function Ventas({ modoParaLlevar = false }) {
       if (snap.mesasLista?.length) setMesasLista(snap.mesasLista);
       if (snap.mesasActivas) setMesasActivas(snap.mesasActivas);
       if (!modoParaLlevar && snap.numeroMesa) setNumeroMesa(snap.numeroMesa);
+      if (snap.borradorPorClave) setBorradorPorClave(snap.borradorPorClave);
       if (snap.pedido) setPedido(snap.pedido);
       if (snap.categoriasAbiertas) setCategoriasAbiertas(snap.categoriasAbiertas);
       if (snap.busquedaProducto) setBusquedaProducto(snap.busquedaProducto);
@@ -437,6 +500,7 @@ export default function Ventas({ modoParaLlevar = false }) {
       mesasActivas,
       numeroMesa,
       pedido,
+      borradorPorClave,
       categoriasAbiertas,
       busquedaProducto,
       scrollY: catalogScrollRef.current?.scrollTop ?? 0,
@@ -449,9 +513,34 @@ export default function Ventas({ modoParaLlevar = false }) {
     mesasActivas,
     numeroMesa,
     pedido,
+    borradorPorClave,
     categoriasAbiertas,
     busquedaProducto,
   ]);
+
+  useEffect(() => {
+    if (modoParaLlevar || !numeroMesa) return;
+    const activas = carritoActivo;
+    if (activas.length === 0 && !pedido?.id_pedido) {
+      setMesasActivas((prev) => {
+        if (!prev[numeroMesa]) return prev;
+        const next = { ...prev };
+        delete next[numeroMesa];
+        return next;
+      });
+      return;
+    }
+    setMesasActivas((prev) => ({
+      ...prev,
+      [numeroMesa]: {
+        ...(prev[numeroMesa] || {}),
+        id_pedido: pedido?.id_pedido ?? null,
+        numero_mesa: numeroMesa,
+        total: sumaImportes(activas),
+        num_lineas: activas.length,
+      },
+    }));
+  }, [carritoActivo, pedido?.id_pedido, numeroMesa, modoParaLlevar]);
 
   useEffect(() => {
     if (!modoParaLlevar || !usuario?.id_usuario) return;
@@ -601,11 +690,13 @@ export default function Ventas({ modoParaLlevar = false }) {
   };
 
   const imprimirPrecuenta = async () => {
-    if (!pedido?.id_pedido || imprimiendoPrecuenta) return { ok: false, skipped: true };
+    if (!pedidoParaUi || carritoActivo.length === 0 || imprimiendoPrecuenta) {
+      return { ok: false, skipped: true };
+    }
     setImprimiendoPrecuenta(true);
     try {
       const printResult = await printTicketSafely(buildPrecuentaTicket, {
-        pedido,
+        pedido: pedidoParaUi,
         usuario,
         subtotal: subtotalNormal ?? total,
         descuento: descuentoPromos ?? 0,
@@ -628,7 +719,7 @@ export default function Ventas({ modoParaLlevar = false }) {
   };
 
   const handleCerrarCuenta = async () => {
-    if (!pedido?.id_pedido || carritoActivo.length === 0) return;
+    if (carritoActivo.length === 0) return;
     if (imprimiendoPrecuenta || loading || showCobroModal) return;
 
     if (lineasPendientesConfirmar.length > 0) {
@@ -861,40 +952,18 @@ export default function Ventas({ modoParaLlevar = false }) {
       const { combo, producto } = promoConfirm;
       cerrarPromoConfirm();
       setGuardandoLinea(true);
-      const comboPayload = {
-        id_promocion: combo.id_promocion,
-        cantidad: 1,
-        enviar_comanda: false,
-      };
-      const fingerprint = fingerprintCombo({
-        numeroMesa,
-        paraLlevar: modoParaLlevar,
-        ...comboPayload,
-      });
-      const store = intentStoreRef.current;
-      const operationId = store.beginIntent(fingerprint);
-      try {
-        const pedidoActualizado = await withIntentRetry(() =>
-          agregarComboPedido(
-            numeroMesa,
-            usuario.id_usuario,
-            { ...comboPayload, operation_id: operationId },
-            modoParaLlevar
-          )
-        );
-        store.completeIntent(fingerprint);
-        setPedido(pedidoActualizado);
-        setCantidadEdit({});
-        actualizarMesasTrasAgregar(pedidoActualizado);
-      } catch (err) {
-        if (!shouldKeepPendingKey(err)) {
-          store.completeIntent(fingerprint);
-        }
-        toastError(formatApiError(err, "Error al agregar combo"));
-        abrirModalProducto(producto, { promoModo: "none" });
-      } finally {
-        setGuardandoLinea(false);
-      }
+      const key = claveBorradorMesa({ modoParaLlevar, numeroMesa });
+      const entrada = entradaComboBorrador({ producto, combo, cantidad: 1 });
+      setBorradorPorClave((prev) => ({
+        ...prev,
+        [key]: agregarLineaAlBorrador(prev[key], entrada, {
+          numeroMesa,
+          modoParaLlevar,
+        }),
+      }));
+      pedidoEpochRef.current += 1;
+      setCantidadEdit({});
+      setGuardandoLinea(false);
       return;
     }
 
@@ -974,6 +1043,16 @@ export default function Ventas({ modoParaLlevar = false }) {
       return false;
     }
 
+    if (isLineaBorrador(idDetalle)) {
+      const key = borradorClave;
+      setBorradorPorClave((prev) => ({
+        ...prev,
+        [key]: actualizarCantidadBorrador(prev[key], idDetalle, cant),
+      }));
+      pedidoEpochRef.current += 1;
+      return true;
+    }
+
     try {
       const pedidoActualizado = await actualizarLineaPedido(idDetalle, {
         cantidad: cant,
@@ -1031,6 +1110,14 @@ export default function Ventas({ modoParaLlevar = false }) {
     const nuevo = (raw ?? "").trim() || null;
     const actual = (linea?.comentario || "").trim() || null;
     if (nuevo === actual) return;
+    if (isLineaBorrador(idDetalle)) {
+      setBorradorPorClave((prev) => ({
+        ...prev,
+        [borradorClave]: actualizarComentarioBorrador(prev[borradorClave], idDetalle, nuevo),
+      }));
+      pedidoEpochRef.current += 1;
+      return;
+    }
     try {
       const pedidoActualizado = await actualizarLineaPedido(idDetalle, { comentario: nuevo });
       aplicarPedidoServidor(pedidoActualizado);
@@ -1058,6 +1145,14 @@ export default function Ventas({ modoParaLlevar = false }) {
         return;
       }
       setLineaCancelar(linea);
+      return;
+    }
+    if (isLineaBorrador(idDetalle)) {
+      setBorradorPorClave((prev) => ({
+        ...prev,
+        [borradorClave]: quitarLineaBorrador(prev[borradorClave], idDetalle),
+      }));
+      pedidoEpochRef.current += 1;
       return;
     }
     setQuitandoId(idDetalle);
@@ -1091,14 +1186,23 @@ export default function Ventas({ modoParaLlevar = false }) {
   };
 
   const confirmarPedidoComanda = async () => {
-    if (!pedido?.id_pedido) return false;
     if (lineasPendientesConfirmar.length === 0) {
       toastError("No hay productos pendientes de confirmar");
       return false;
     }
+    if (!numeroMesa || !usuario?.id_usuario) return false;
     try {
       setLoading(true);
-      const pedidoActualizado = await confirmarComandaPedido(pedido.id_pedido);
+      let pedidoBase = pedido;
+      if (borradorLineas.length > 0) {
+        pedidoBase = await sincronizarBorradorAlServidor();
+        aplicarPedidoServidor(pedidoBase);
+      }
+      if (!pedidoBase?.id_pedido) {
+        toastError("No se pudo guardar el pedido");
+        return false;
+      }
+      const pedidoActualizado = await confirmarComandaPedido(pedidoBase.id_pedido);
       aplicarPedidoServidor(pedidoActualizado);
       invalidateMesasActivas();
       refrescarMesasActivas(true).catch(console.error);
@@ -1137,7 +1241,21 @@ export default function Ventas({ modoParaLlevar = false }) {
   };
 
   const ejecutarCobro = async (conCliente, imprimirTicket = false, desasociarCliente = false, confirmarRecalculo = false) => {
-    if (!usuario?.id_usuario || !pedido?.id_pedido) return;
+    if (!usuario?.id_usuario || !numeroMesa) return;
+    let pedidoCobro = pedido;
+    if (borradorLineas.length > 0) {
+      try {
+        pedidoCobro = await sincronizarBorradorAlServidor();
+        aplicarPedidoServidor(pedidoCobro);
+      } catch (err) {
+        toastError(formatApiError(err, "No se pudieron guardar los productos del pedido"));
+        return;
+      }
+    }
+    if (!pedidoCobro?.id_pedido) {
+      toastError("No hay pedido guardado para cobrar.");
+      return;
+    }
     const usaCliente = Boolean(conCliente) && !desasociarCliente;
 
     if (!desasociarCliente && canjeCobro.bloquea) {
@@ -1166,7 +1284,7 @@ export default function Ventas({ modoParaLlevar = false }) {
         operationId: intentStoreRef.current.beginIntent(
           JSON.stringify({
             tipo: "cobro",
-            id_pedido: pedido.id_pedido,
+            id_pedido: pedidoCobro.id_pedido,
             id_cliente: usaCliente && clienteCobro ? clienteCobro.id_cliente : null,
             forma_pago: !desasociarCliente && aCubrir === 0 ? "EFECTIVO" : formaPago,
             puntos_canje: usaCliente && clienteCobro ? canjeCobro.puntos : 0,
@@ -1179,7 +1297,7 @@ export default function Ventas({ modoParaLlevar = false }) {
     };
     const huellaCobro = JSON.stringify({
       tipo: "cobro",
-      id_pedido: pedido.id_pedido,
+      id_pedido: pedidoCobro.id_pedido,
       id_cliente: payload.id_cliente,
       forma_pago: payload.forma_pago,
       puntos_canje: payload.puntos_canje,
@@ -1187,8 +1305,8 @@ export default function Ventas({ modoParaLlevar = false }) {
 
     try {
       setLoading(true);
-      const pedidoParaTicket = pedido;
-      const res = await withIntentRetry(() => cobrarPedido(pedido.id_pedido, payload));
+      const pedidoParaTicket = pedidoCobro;
+      const res = await withIntentRetry(() => cobrarPedido(pedidoCobro.id_pedido, payload));
       intentStoreRef.current.completeIntent(huellaCobro);
 
       let printResult = { skipped: true };
@@ -1542,7 +1660,12 @@ export default function Ventas({ modoParaLlevar = false }) {
                     )}
                     {!cancelada && !item.en_comanda && !modoParaLlevar && (
                       <span className="badge badge--pending" style={{ marginLeft: "0.35rem" }}>
-                        sin confirmar
+                        {item.es_borrador ? "sin guardar" : "sin confirmar"}
+                      </span>
+                    )}
+                    {!cancelada && item.es_borrador && modoParaLlevar && (
+                      <span className="badge badge--pending" style={{ marginLeft: "0.35rem" }}>
+                        sin guardar
                       </span>
                     )}
                     {!cancelada && item.cantidad_pendiente > 0 && item.en_comanda && (
