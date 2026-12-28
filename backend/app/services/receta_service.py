@@ -159,6 +159,17 @@ class RecetaService:
         precio_venta = costo_con_gastos * (Decimal("1") + margen_dec / Decimal("100"))
         
         return precio_venta
+
+    @staticmethod
+    def precio_sugerido_desde_costo(db: Session, costo_total) -> float:
+        """Precio teórico por receta + margen/gastos configurados (no modifica catálogo)."""
+        margen, gastos = RecetaService.obtener_configuracion(db)
+        pv = RecetaService.calcular_precio_venta(
+            Decimal(str(costo_total or 0)),
+            margen,
+            gastos,
+        )
+        return float(pv.quantize(Decimal("0.01")))
     
     @staticmethod
     def construir_respuesta_insumo(ri: RecetaInsumoModel, db: Session) -> RecetaInsumoDetalle:

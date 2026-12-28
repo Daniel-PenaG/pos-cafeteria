@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   getProductos,
@@ -9,6 +9,7 @@ import {
   previewRestaurarPreciosMenu,
   restaurarPreciosMenu,
 } from "../services/productosService";
+import { getRecetas } from "../services/recetasService";
 import { createCategoria } from "../services/categoriasService";
 import { invalidateCatalogCache } from "../cache/operationalCaches";
 import PageHeader from "../components/PageHeader";
@@ -18,6 +19,7 @@ export default function Productos() {
   const [categorias, setCategorias] = useState([]);
   const [loading, setLoading] = useState(false);
   const [restaurando, setRestaurando] = useState(false);
+  const [recetasActivas, setRecetasActivas] = useState([]);
   const navigate = useNavigate();
 
   const [showModal, setShowModal] = useState(false);
@@ -82,7 +84,22 @@ export default function Productos() {
   useEffect(() => {
     loadCategorias();
     loadProductos();
+    getRecetas()
+      .then((data) => setRecetasActivas((data || []).filter((r) => r.activo)))
+      .catch(() => setRecetasActivas([]));
   }, []);
+
+  const recetaPorProducto = useMemo(() => {
+    const map = new Map();
+    for (const r of recetasActivas) {
+      if (!map.has(r.id_producto)) map.set(r.id_producto, r);
+    }
+    return map;
+  }, [recetasActivas]);
+
+  const recetaEdicion = editing
+    ? recetaPorProducto.get(editing.id_producto)
+    : null;
 
   const handleCreateCategory = async (e) => {
     e.preventDefault();
@@ -350,10 +367,63 @@ export default function Productos() {
                   placeholder="Ej. 45.00"
                 />
                 <p className="hint" style={{ marginTop: "0.35rem" }}>
-                  Este es el precio del catálogo y de ventas. Las recetas solo
-                  actualizan el costo, no este valor.
+                  Precio del menú y de cobro en ventas. Las recetas no lo cambian
+                  solas; abajo ves solo la sugerencia por costo + margen.
                 </p>
               </div>
+
+              {recetaEdicion && (
+                <div
+                  className="form-row"
+                  style={{
+                    padding: "0.75rem 1rem",
+                    background: "var(--surface-muted, #f8fafc)",
+                    borderRadius: 8,
+                    border: "1px solid #e5e7eb",
+                  }}
+                >
+                  <p style={{ margin: "0 0 0.5rem", fontWeight: 600, fontSize: "0.9rem" }}>
+                    Según receta activa
+                  </p>
+                  <label style={{ display: "block", marginBottom: "0.5rem" }}>
+                    Costo de preparación ($)
+                    <input
+                      type="text"
+                      readOnly
+                      value={Number(recetaEdicion.costo_total || 0).toFixed(2)}
+                      style={{ marginTop: "0.25rem" }}
+                    />
+                  </label>
+                  <label style={{ display: "block", marginBottom: "0.5rem" }}>
+                    Precio sugerido ($)
+                    <input
+                      type="text"
+                      readOnly
+                      value={Number(recetaEdicion.precio_sugerido_receta || 0).toFixed(2)}
+                      style={{ marginTop: "0.25rem" }}
+                    />
+                  </label>
+                  {Number(recetaEdicion.precio_sugerido_receta) !==
+                    Number(precioVenta) && (
+                    <p className="hint" style={{ margin: "0 0 0.5rem" }}>
+                      Ejemplo: preparación ~$
+                      {Number(recetaEdicion.precio_sugerido_receta).toFixed(2)} vs
+                      tu precio ${Number(precioVenta || 0).toFixed(2)} de menú.
+                    </p>
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn--secondary btn--sm"
+                    onClick={() =>
+                      setPrecioVenta(
+                        String(Number(recetaEdicion.precio_sugerido_receta).toFixed(2))
+                      )
+                    }
+                  >
+                    Copiar sugerencia al precio (opcional)
+                  </button>
+                </div>
+              )}
 
               <label style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginBottom: "1rem" }}>
                 <input

@@ -83,3 +83,38 @@ def test_actualizar_por_configuracion_no_toca_precio_venta():
     finally:
         db.close()
         engine.dispose()
+
+
+def test_precio_sugerido_receta_no_cambia_catalogo():
+    """El sugerido es informativo; precio_venta del producto sigue siendo el del menú."""
+    db, engine = _session()
+    try:
+        db.add(ConfiguracionModel(margen_ganancia=15.0, gastos_fijos=1000.0))
+        cat = CategoriaModel(nombre="Bebidas")
+        db.add(cat)
+        db.flush()
+        producto = ProductoModel(
+            nombre="Tisana",
+            id_categoria=cat.id_categoria,
+            precio_venta=Decimal("55.00"),
+            activo=True,
+        )
+        db.add(producto)
+        db.flush()
+        receta = RecetaModel(
+            id_producto=producto.id_producto,
+            nombre="Tisana receta",
+            activo=True,
+            costo_total=Decimal("45.00"),
+        )
+        db.add(receta)
+        db.commit()
+
+        sugerido = RecetaService.precio_sugerido_desde_costo(db, Decimal("45.00"))
+        db.refresh(producto)
+        assert float(producto.precio_venta) == 55.0
+        assert sugerido < 55.0
+        assert sugerido > 45.0
+    finally:
+        db.close()
+        engine.dispose()

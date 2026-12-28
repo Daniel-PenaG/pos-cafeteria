@@ -18,8 +18,17 @@ export async function updateConfiguracion(data) {
 
 export async function calcularPrecioSugerido(costoUnitario) {
   const res = await api.post(
-    "/configuracion/calcular-precio",
-    { costo_unitario: costoUnitario },
+    `/configuracion/calcular-precio?costo_unitario=${encodeURIComponent(costoUnitario)}`,
+    null,
+    { headers: getAuthHeader() }
+  );
+  return res.data;
+}
+
+export async function calcularPrecioSugeridoReceta(costoTotal) {
+  const res = await api.post(
+    `/configuracion/calcular-precio-receta?costo_total=${encodeURIComponent(costoTotal)}`,
+    null,
     { headers: getAuthHeader() }
   );
   return res.data;

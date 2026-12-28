@@ -25,6 +25,28 @@ router = APIRouter(
 )
 
 
+def _receta_response(receta: RecetaModel, db: Session) -> RecetaResponse:
+    insumos_detalle = RecetaService.construir_lista_insumos_detalle(receta, db)
+    producto = (
+        db.query(ProductoModel)
+        .filter(ProductoModel.id_producto == receta.id_producto)
+        .first()
+    )
+    costo = float(receta.costo_total or 0)
+    return RecetaResponse(
+        id_receta=receta.id_receta,
+        id_producto=receta.id_producto,
+        nombre=receta.nombre,
+        descripcion=receta.descripcion,
+        activo=receta.activo,
+        costo_total=costo,
+        insumos=insumos_detalle,
+        precio_venta_producto=float(producto.precio_venta or 0) if producto else 0,
+        precio_sugerido_receta=RecetaService.precio_sugerido_desde_costo(db, receta.costo_total),
+        producto_nombre=producto.nombre if producto else None,
+    )
+
+
 # ============================
 # LISTAR TODAS LAS RECETAS
 # ============================
@@ -32,27 +54,7 @@ router = APIRouter(
 def listar_recetas(db: Session = Depends(get_db)):
     """Obtiene la lista de todas las recetas"""
     recetas = db.query(RecetaModel).all()
-    
-    resultado = []
-    for receta in recetas:
-        insumos_detalle = RecetaService.construir_lista_insumos_detalle(receta, db)
-        
-        producto = db.query(ProductoModel).filter(
-            ProductoModel.id_producto == receta.id_producto
-        ).first()
-        
-        resultado.append(RecetaResponse(
-            id_receta=receta.id_receta,
-            id_producto=receta.id_producto,
-            nombre=receta.nombre,
-            descripcion=receta.descripcion,
-            activo=receta.activo,
-            costo_total=float(receta.costo_total or 0),
-            insumos=insumos_detalle,
-            precio_venta_producto=float(producto.precio_venta or 0) if producto else 0
-        ))
-    
-    return resultado
+    return [_receta_response(receta, db) for receta in recetas]
 
 
 # ============================
@@ -68,22 +70,7 @@ def obtener_receta(id_receta: int, db: Session = Depends(get_db)):
     if not receta:
         raise HTTPException(status_code=404, detail="Receta no encontrada")
     
-    insumos_detalle = RecetaService.construir_lista_insumos_detalle(receta, db)
-    
-    producto = db.query(ProductoModel).filter(
-        ProductoModel.id_producto == receta.id_producto
-    ).first()
-    
-    return RecetaResponse(
-        id_receta=receta.id_receta,
-        id_producto=receta.id_producto,
-        nombre=receta.nombre,
-        descripcion=receta.descripcion,
-        activo=receta.activo,
-        costo_total=float(receta.costo_total or 0),
-        insumos=insumos_detalle,
-        precio_venta_producto=float(producto.precio_venta or 0) if producto else 0
-    )
+    return _receta_response(receta, db)
 
 
 # ============================
@@ -133,19 +120,7 @@ def crear_receta(data: RecetaCreate, db: Session = Depends(get_db)):
         db.commit()
         db.refresh(receta)
         
-        # Construir respuesta
-        insumos_detalle = RecetaService.construir_lista_insumos_detalle(receta, db)
-        
-        return RecetaResponse(
-            id_receta=receta.id_receta,
-            id_producto=receta.id_producto,
-            nombre=receta.nombre,
-            descripcion=receta.descripcion,
-            activo=receta.activo,
-            costo_total=float(receta.costo_total or 0),
-            insumos=insumos_detalle,
-            precio_venta_producto=float(producto.precio_venta or 0)
-        )
+        return _receta_response(receta, db)
     
     except IntegrityError as e:
         db.rollback()
@@ -220,23 +195,7 @@ def actualizar_receta(
         db.commit()
         db.refresh(receta)
         
-        # Construir respuesta
-        insumos_detalle = RecetaService.construir_lista_insumos_detalle(receta, db)
-        
-        producto = db.query(ProductoModel).filter(
-            ProductoModel.id_producto == receta.id_producto
-        ).first()
-        
-        return RecetaResponse(
-            id_receta=receta.id_receta,
-            id_producto=receta.id_producto,
-            nombre=receta.nombre,
-            descripcion=receta.descripcion,
-            activo=receta.activo,
-            costo_total=float(receta.costo_total or 0),
-            insumos=insumos_detalle,
-            precio_venta_producto=float(producto.precio_venta or 0) if producto else 0
-        )
+        return _receta_response(receta, db)
     
     except IntegrityError as e:
         db.rollback()

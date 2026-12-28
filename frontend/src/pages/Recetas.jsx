@@ -10,6 +10,8 @@ import { getInsumos } from "../services/insumosService";
 import { getProductos } from "../services/productosService";
 import PageHeader from "../components/PageHeader";
 import { numberInputFromApi } from "../utils/numberInput";
+import { getConfiguracion } from "../services/configuracionService";
+import { precioSugeridoDesdeCostoReceta } from "../utils/precioSugerido";
 
 export default function Recetas() {
   const [recetas, setRecetas] = useState([]);
@@ -28,6 +30,8 @@ export default function Recetas() {
   const [activo, setActivo] = useState(true);
   const [listaInsumos, setListaInsumos] = useState([]);
   const [busquedaInsumo, setBusquedaInsumo] = useState("");
+  const [configMargen, setConfigMargen] = useState(15);
+  const [configGastos, setConfigGastos] = useState(1000);
 
   const insumosFiltrados = useMemo(() => {
     const q = busquedaInsumo.trim().toLowerCase();
@@ -91,6 +95,12 @@ export default function Recetas() {
   useEffect(() => {
     loadRecetas();
     loadCatalogos();
+    getConfiguracion()
+      .then((c) => {
+        if (c?.margen_ganancia != null) setConfigMargen(Number(c.margen_ganancia));
+        if (c?.gastos_fijos != null) setConfigGastos(Number(c.gastos_fijos));
+      })
+      .catch(() => {});
   }, []);
 
   // ============================
@@ -166,6 +176,19 @@ export default function Recetas() {
       return acc + costoUnit * cant;
     }, 0);
   };
+
+  const costoPreparacion = calcularCostoTotal();
+  const precioSugeridoModal = precioSugeridoDesdeCostoReceta(
+    costoPreparacion,
+    configMargen,
+    configGastos
+  );
+  const precioCatalogoModal = useMemo(() => {
+    const id = Number(idProducto);
+    if (!id) return null;
+    const p = productos.find((x) => x.id_producto === id);
+    return p?.precio_venta != null ? Number(p.precio_venta) : null;
+  }, [idProducto, productos]);
 
   // ============================
   // SUBMIT
@@ -280,6 +303,9 @@ export default function Recetas() {
                 <th>ID</th>
                 <th>Producto</th>
                 <th>Nombre</th>
+                <th>Costo prep.</th>
+                <th>Precio catálogo</th>
+                <th>Precio sugerido</th>
                 <th>Estado</th>
                 <th>Acciones</th>
               </tr>
@@ -287,7 +313,7 @@ export default function Recetas() {
             <tbody>
               {recetas.length === 0 ? (
                 <tr>
-                  <td colSpan="5" className="empty-state">
+                  <td colSpan="8" className="empty-state">
                     No hay recetas
                   </td>
                 </tr>
@@ -297,6 +323,13 @@ export default function Recetas() {
                     <td>{r.id_receta}</td>
                     <td>{r.producto_nombre || r.id_producto}</td>
                     <td>{r.nombre}</td>
+                    <td>${Number(r.costo_total || 0).toFixed(2)}</td>
+                    <td>
+                      ${Number(r.precio_venta_producto || 0).toFixed(2)}
+                    </td>
+                    <td title="Receta + margen (no cambia el catálogo)">
+                      ${Number(r.precio_sugerido_receta || 0).toFixed(2)}
+                    </td>
                     <td>
                       <span className={r.activo ? "badge badge--ok" : "badge badge--off"}>
                         {r.activo ? "Activa" : "Inactiva"}
@@ -463,9 +496,46 @@ export default function Recetas() {
                 })
               )}
 
-              {/* COSTO TOTAL */}
-              <div style={{ marginTop: 20, fontWeight: "bold" }}>
-                Costo total: ${calcularCostoTotal().toFixed(2)}
+              <div
+                style={{
+                  marginTop: 20,
+                  padding: "12px 14px",
+                  background: "#f8fafc",
+                  borderRadius: 8,
+                  border: "1px solid #e5e7eb",
+                }}
+              >
+                <div style={{ fontWeight: "bold", marginBottom: 8 }}>
+                  Costo de preparación: ${costoPreparacion.toFixed(2)}
+                </div>
+                <div style={{ display: "grid", gap: 6 }}>
+                  <label style={{ fontSize: 13, color: "#374151" }}>
+                    Precio en catálogo (lo que cobras)
+                    <input
+                      type="text"
+                      readOnly
+                      value={
+                        precioCatalogoModal != null
+                          ? `$${precioCatalogoModal.toFixed(2)}`
+                          : "— selecciona producto —"
+                      }
+                      style={{ ...inputStyle, marginTop: 4, background: "#fff" }}
+                    />
+                  </label>
+                  <label style={{ fontSize: 13, color: "#374151" }}>
+                    Precio sugerido (receta + margen {configMargen}%)
+                    <input
+                      type="text"
+                      readOnly
+                      value={`$${precioSugeridoModal.toFixed(2)}`}
+                      style={{ ...inputStyle, marginTop: 4, background: "#fff" }}
+                    />
+                  </label>
+                </div>
+                <p style={{ margin: "10px 0 0", fontSize: 12, color: "#6b7280" }}>
+                  Guardar la receta solo actualiza el costo. El precio de venta se
+                  edita en Productos y no se sobrescribe automáticamente.
+                </p>
               </div>
 
               {/* ACTIVO */}

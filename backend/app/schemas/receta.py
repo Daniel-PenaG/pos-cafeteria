@@ -49,6 +49,8 @@ class RecetaResponse(BaseModel):
     costo_total: float
     insumos: List[RecetaInsumoDetalle]
     precio_venta_producto: float
+    precio_sugerido_receta: float = 0
+    producto_nombre: Optional[str] = None
 
     class Config:
         from_attributes = True

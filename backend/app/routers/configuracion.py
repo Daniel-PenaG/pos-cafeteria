@@ -96,17 +96,36 @@ def actualizar_configuracion(data: ConfiguracionUpdate, db: Session = Depends(ge
 @router.post("/calcular-precio")
 def calcular_precio_sugerido(costo_unitario: float, db: Session = Depends(get_db)):
     """
-    Calcula el precio sugerido de venta aplicando el margen configurado
-    Fórmula: precio_venta = costo * (1 + margen/100)
+    Precio sugerido simple para un insumo (solo margen sobre costo unitario).
+    Para productos con receta use costo_total de la receta vía GET /recetas (precio_sugerido_receta).
     """
     
     config = db.query(ConfiguracionModel).first()
-    margen = config.margen_ganancia if config else 15.0
+    margen = float(config.margen_ganancia if config else 15.0)
+    gastos = float(config.gastos_fijos if config and config.gastos_fijos is not None else 1000.0)
     
-    precio_sugerido = float(costo_unitario) * (1 + float(margen) / 100)
+    precio_sugerido = float(costo_unitario) * (1 + margen / 100)
     
     return {
         "costo_unitario": costo_unitario,
         "margen_ganancia": margen,
-        "precio_sugerido": round(precio_sugerido, 2)
+        "gastos_fijos": gastos,
+        "precio_sugerido": round(precio_sugerido, 2),
+    }
+
+
+@router.post("/calcular-precio-receta")
+def calcular_precio_sugerido_receta(costo_total: float, db: Session = Depends(get_db)):
+    """Precio sugerido desde costo de preparación (receta), sin modificar catálogo."""
+    if costo_total < 0:
+        raise HTTPException(status_code=400, detail="El costo no puede ser negativo")
+    config = db.query(ConfiguracionModel).first()
+    margen = float(config.margen_ganancia if config else 15.0)
+    gastos = float(config.gastos_fijos if config and config.gastos_fijos is not None else 1000.0)
+    sugerido = RecetaService.precio_sugerido_desde_costo(db, costo_total)
+    return {
+        "costo_total": round(float(costo_total), 2),
+        "margen_ganancia": margen,
+        "gastos_fijos": gastos,
+        "precio_sugerido": sugerido,
     }
