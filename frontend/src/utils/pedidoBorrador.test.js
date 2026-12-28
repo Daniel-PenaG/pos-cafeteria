@@ -7,6 +7,7 @@ import {
   entradaLineaBorrador,
   isLineaBorrador,
   mergeCarritoConBorrador,
+  lineasPendientesComanda,
   quitarLineaBorrador,
 } from "./pedidoBorrador.js";
 
@@ -53,6 +54,15 @@ describe("pedidoBorrador", () => {
     const list = agregarLineaAlBorrador([], entradaLineaBorrador({ producto, calculo }), meta);
     const next = quitarLineaBorrador(list, list[0].id);
     assert.equal(next.length, 0);
+  });
+
+  it("lineasPendientesComanda incluye solo borrador", () => {
+    const producto = { id_producto: 1, nombre: "Agua" };
+    const calculo = { precio_unitario: 20, precio_original_unitario: 20 };
+    const entries = agregarLineaAlBorrador([], entradaLineaBorrador({ producto, calculo }), meta);
+    const pend = lineasPendientesComanda([], entries);
+    assert.equal(pend.length, 1);
+    assert.equal(pend[0].es_borrador, true);
   });
 
   it("claveBorradorMesa distingue mesa y para llevar", () => {

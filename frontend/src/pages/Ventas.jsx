@@ -97,6 +97,7 @@ import {
   entradaLineaBorrador,
   isLineaBorrador,
   mergeCarritoConBorrador,
+  lineasPendientesComanda,
   quitarLineaBorrador,
 } from "../utils/pedidoBorrador";
 import { bootstrapVentasShell } from "../services/ventasBootstrap";
@@ -286,10 +287,15 @@ export default function Ventas({ modoParaLlevar = false }) {
   const cobroBloqueado = canjeCobro.bloquea || cobroEfectivoInvalido;
 
   const lineasPendientesConfirmar = useMemo(
-    () =>
-      lineasActivas(carrito).filter((item) => !item.en_comanda),
-    [carrito]
+    () => lineasPendientesComanda(carrito, borradorLineas),
+    [carrito, borradorLineas]
   );
+  const hayPendienteComanda =
+    lineasPendientesConfirmar.length > 0 || borradorLineas.length > 0;
+  const conteoPendienteComanda =
+    lineasPendientesConfirmar.length > 0
+      ? lineasPendientesConfirmar.length
+      : borradorLineas.length;
 
   const refrescarMesasActivas = useCallback(async (force = true) => {
     try {
@@ -1235,7 +1241,7 @@ export default function Ventas({ modoParaLlevar = false }) {
   };
 
   const confirmarPedidoComanda = async () => {
-    if (lineasPendientesConfirmar.length === 0) {
+    if (!hayPendienteComanda) {
       toastError("No hay productos pendientes de confirmar");
       return false;
     }
@@ -1887,11 +1893,11 @@ export default function Ventas({ modoParaLlevar = false }) {
                 loading ||
                 carritoActivo.length === 0 ||
                 !numeroMesa ||
-                lineasPendientesConfirmar.length === 0
+                !hayPendienteComanda
               }
             >
               <HiOutlineCheckBadge className="size-5 shrink-0" aria-hidden />
-              Confirmar pedido ({lineasPendientesConfirmar.length})
+              Confirmar pedido ({conteoPendienteComanda})
             </button>
           )}
           {modoParaLlevar && lineasPendientesConfirmar.length > 0 && (

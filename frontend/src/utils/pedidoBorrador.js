@@ -1,4 +1,5 @@
 import { fingerprintLinea, fingerprintCombo } from "./operationIntent.js";
+import { esLineaCancelada } from "./lineaPedidoAccion.js";
 import { importeLinea } from "./promoCantidad.js";
 
 export const PREFIJO_LINEA_BORRADOR = "borrador:";
@@ -55,6 +56,21 @@ export function lineasBorradorADisplay(entries) {
 
 export function mergeCarritoConBorrador(lineasServidor, entriesBorrador) {
   return [...(lineasServidor ?? []), ...lineasBorradorADisplay(entriesBorrador)];
+}
+
+/** Línea que aún no fue a comanda (borrador local o servidor sin enviar). */
+export function lineaPendienteComanda(item) {
+  if (!item || esLineaCancelada(item)) return false;
+  if (item.es_borrador) return true;
+  if (item.en_comanda === true || item.en_comanda === 1) return false;
+  return Number(item.cantidad) > 0;
+}
+
+export function lineasPendientesComanda(carrito, entriesBorrador = []) {
+  const fromCart = (carrito ?? []).filter(lineaPendienteComanda);
+  if (fromCart.length) return fromCart;
+  const display = lineasBorradorADisplay(entriesBorrador);
+  return display.filter(lineaPendienteComanda);
 }
 
 function fingerprintEntrada(entry, meta) {
