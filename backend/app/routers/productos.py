@@ -121,7 +121,15 @@ def crear_producto(data: ProductoCreate, db: Session = Depends(get_db)):
 
 @router.get("/productos", response_model=list[Producto], dependencies=[_prod_read])
 def listar_productos(db: Session = Depends(get_db)):
-    return db.query(ProductoModel).all()
+    from app.services.producto_ventas_flags_service import marcar_toque_directo_ventas
+
+    filas = db.query(ProductoModel).all()
+    flags = marcar_toque_directo_ventas(db, filas)
+    out: list[Producto] = []
+    for p in filas:
+        base = Producto.model_validate(p)
+        out.append(base.model_copy(update={"toque_directo_ventas": flags[int(p.id_producto)]}))
+    return out
 
 
 @router.get("/productos/para-llevar", response_model=list[Producto], dependencies=[_para_llevar_read])

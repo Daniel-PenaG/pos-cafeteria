@@ -3,6 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import {
   getCachedProductoContexto,
   getProductoContexto,
+  prefetchContextoProductos,
 } from "../services/productoContextoService";
 import {
   getPedidoMesa,
@@ -70,12 +71,14 @@ import {
 import {
   createIntentStore,
   createProductAddLock,
-  fingerprintCombo,
-  fingerprintLinea,
   shouldKeepPendingKey,
   withIntentRetry,
 } from "../utils/operationIntent";
-import { puedeAgregarRapido } from "../utils/agregadoRapido";
+import { calculoInicialDesdeCatalogo } from "../utils/agregadoRapido";
+import {
+  rellenarModalDesdeContexto,
+  resolverAccionDesdeContexto,
+} from "../utils/ventasProductoAccion";
 import { formatApiError } from "../utils/apiError";
 import {
   accionQuitarLinea,
@@ -602,10 +605,16 @@ export default function Ventas({ modoParaLlevar = false }) {
   }, [busquedaProducto, productosPorCategoria]);
 
   const toggleCategoria = (id) => {
-    setCategoriasAbiertas((prev) => ({
-      ...prev,
-      [id]: !prev[id],
-    }));
+    setCategoriasAbiertas((prev) => {
+      const abierta = !(prev[id] === true);
+      if (abierta) {
+        const grupo = productosPorCategoria.find((g) => g.id === id);
+        if (grupo?.productos?.length) {
+          prefetchContextoProductos(grupo.productos.map((p) => p.id_producto));
+        }
+      }
+      return { ...prev, [id]: abierta };
+    });
   };
 
   useEffect(() => {
@@ -841,14 +850,32 @@ export default function Ventas({ modoParaLlevar = false }) {
     setCantidadModal("1");
     setComentarioModal("");
     setCargandoExtras(true);
+    const cached = getCachedProductoContexto(producto.id_producto);
+    if (cached) {
+      const modal = rellenarModalDesdeContexto(cached);
+      setExtrasModal(modal.extrasModal);
+      setPromosDisponibles(modal.promosDisponibles);
+      setCalculoInicialModal(modal.calculoInicialModal);
+      const modo = opts.promoModo ?? "auto";
+      if (modo === "auto" && cached.calculo_inicial) {
+        setCalculoPromo(cached.calculo_inicial);
+      } else if (modo === "auto") {
+        setCalculoPromo(modal.calculoPromo);
+      }
+      setCargandoExtras(false);
+      return;
+    }
     try {
       const ctx = await getProductoContexto(producto.id_producto);
-      setExtrasModal(ctx.extras ?? []);
-      setPromosDisponibles(ctx.promociones ?? []);
-      setCalculoInicialModal(ctx.calculo_inicial ?? null);
+      const modal = rellenarModalDesdeContexto(ctx);
+      setExtrasModal(modal.extrasModal);
+      setPromosDisponibles(modal.promosDisponibles);
+      setCalculoInicialModal(modal.calculoInicialModal);
       const modo = opts.promoModo ?? "auto";
       if (modo === "auto" && ctx.calculo_inicial) {
         setCalculoPromo(ctx.calculo_inicial);
+      } else if (modo === "auto") {
+        setCalculoPromo(modal.calculoPromo);
       }
     } catch (err) {
       console.error(err);
@@ -870,6 +897,39 @@ export default function Ventas({ modoParaLlevar = false }) {
     getProductoContexto(idProducto).catch(() => {});
   }, []);
 
+  const procesarContextoEnClick = useCallback(
+    (ctx, producto) => {
+      const accion = resolverAccionDesdeContexto(ctx);
+      if (accion === "combo") {
+        setProductoModal(null);
+        setPromoConfirm({ kind: "combo", combo: ctx.paquetes[0], producto });
+        return;
+      }
+      if (accion === "promo") {
+        setProductoModal(null);
+        setPromoConfirm({ kind: "promo", promo: ctx.promociones[0], producto });
+        return;
+      }
+      if (accion === "agregado") {
+        setProductoModal(null);
+        agregarLineaConCalculo(producto, ctx.calculo_inicial);
+        return;
+      }
+      const modal = rellenarModalDesdeContexto(ctx);
+      setProductoModal(producto);
+      setExtrasSeleccionados([]);
+      setExtrasModal(modal.extrasModal);
+      setPromosDisponibles(modal.promosDisponibles);
+      setPromoModo("auto");
+      setCalculoInicialModal(modal.calculoInicialModal);
+      setCalculoPromo(modal.calculoPromo);
+      setCantidadModal("1");
+      setComentarioModal("");
+      setCargandoExtras(false);
+    },
+    [agregarLineaConCalculo]
+  );
+
   const handleProductoClick = async (producto) => {
     if (!numeroMesa) {
       toastError(modoParaLlevar ? "Espera a que cargue el pedido" : "Primero selecciona el número de mesa");
@@ -878,54 +938,45 @@ export default function Ventas({ modoParaLlevar = false }) {
     if (!usuario?.id_usuario) return;
     if (!productLockRef.current.tryBegin(producto.id_producto)) return;
 
-    const ac = new AbortController();
-    setAgregandoIds((prev) => {
-      const next = new Set(prev);
-      next.add(producto.id_producto);
-      return next;
-    });
-
     try {
-      const ctx = await getProductoContexto(producto.id_producto, { signal: ac.signal });
-      if (ac.signal.aborted) return;
-
-      const paquetes = ctx.paquetes ?? [];
-      const promos = ctx.promociones ?? [];
-      const extras = ctx.extras ?? [];
-
-      if (paquetes.length > 0) {
-        setPromoConfirm({ kind: "combo", combo: paquetes[0], producto });
+      if (producto.toque_directo_ventas === true) {
+        agregarLineaConCalculo(producto, calculoInicialDesdeCatalogo(producto));
+        prefetchContextoProducto(producto.id_producto);
         return;
       }
 
-      if (promos.length > 0) {
-        setPromoConfirm({ kind: "promo", promo: promos[0], producto });
-        return;
-      }
-
-      if (puedeAgregarRapido({ ...ctx, extras, promociones: promos, paquetes })) {
-        try {
-          await agregarLineaConCalculo(producto, ctx.calculo_inicial);
-        } catch (err) {
-          toastError(formatApiError(err, "Error al agregar al pedido"));
-        }
+      const cached = getCachedProductoContexto(producto.id_producto);
+      if (cached) {
+        procesarContextoEnClick(cached, producto);
         return;
       }
 
       setProductoModal(producto);
       setExtrasSeleccionados([]);
-      setExtrasModal(extras);
-      setPromosDisponibles(ctx.promociones ?? []);
+      setExtrasModal([]);
+      setPromosDisponibles([]);
       setPromoModo("auto");
-      setCalculoInicialModal(ctx.calculo_inicial ?? null);
-      setCalculoPromo(ctx.calculo_inicial ?? null);
+      setCalculoPromo(null);
+      setCalculoInicialModal(null);
       setCantidadModal("1");
       setComentarioModal("");
-      setCargandoExtras(false);
+      setCargandoExtras(true);
+
+      setAgregandoIds((prev) => {
+        const next = new Set(prev);
+        next.add(producto.id_producto);
+        return next;
+      });
+
+      const ac = new AbortController();
+      const ctx = await getProductoContexto(producto.id_producto, { signal: ac.signal });
+      if (ac.signal.aborted) return;
+      procesarContextoEnClick(ctx, producto);
     } catch (err) {
-      if (err?.code === "ERR_CANCELED" || ac.signal.aborted) return;
+      if (err?.code === "ERR_CANCELED") return;
       console.error("Contexto producto:", err.response?.status, err.response?.data?.detail);
       toastError(formatApiError(err, "Error al cargar opciones del producto"));
+      setProductoModal(null);
     } finally {
       productLockRef.current.end(producto.id_producto);
       setAgregandoIds((prev) => {

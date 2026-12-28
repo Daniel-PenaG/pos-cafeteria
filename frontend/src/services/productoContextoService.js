@@ -39,3 +39,22 @@ export async function getProductoContexto(idProducto, { signal } = {}) {
   contextoCache.set(idProducto, res.data);
   return res.data;
 }
+
+/** Precarga contexto de varios productos (p. ej. al abrir una categoría). */
+export function prefetchContextoProductos(ids, { concurrency = 4 } = {}) {
+  const pendientes = [...new Set(ids)].filter((id) => id && !contextoCache.get(id));
+  if (!pendientes.length) return;
+  let i = 0;
+  const worker = async () => {
+    while (i < pendientes.length) {
+      const id = pendientes[i++];
+      try {
+        await getProductoContexto(id);
+      } catch {
+        /* ignorar prefetch fallido */
+      }
+    }
+  };
+  const n = Math.min(concurrency, pendientes.length);
+  for (let w = 0; w < n; w++) worker();
+}

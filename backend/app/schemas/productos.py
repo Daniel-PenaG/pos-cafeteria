@@ -34,7 +34,8 @@ class ProductoUpdate(ProductoBase):
     pass
 
 class Producto(ProductoBase):
-    id_producto:int
+    id_producto: int
+    toque_directo_ventas: Optional[bool] = None
 
     class Config:
         from_attributes = True
