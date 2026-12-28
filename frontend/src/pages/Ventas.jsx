@@ -287,10 +287,8 @@ export default function Ventas({ modoParaLlevar = false }) {
 
   const lineasPendientesConfirmar = useMemo(
     () =>
-      (lineasPedido ?? []).filter(
-        (item) => !item.en_comanda && !esLineaCancelada(item)
-      ),
-    [lineasPedido]
+      lineasActivas(carrito).filter((item) => !item.en_comanda),
+    [carrito]
   );
 
   const refrescarMesasActivas = useCallback(async (force = true) => {
