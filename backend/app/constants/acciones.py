@@ -2,6 +2,7 @@
 
 COBRAR_DESDE_COMANDERA = "COBRAR_DESDE_COMANDERA"
 CANCELAR_PRODUCTO_EN_COMANDA = "CANCELAR_PRODUCTO_EN_COMANDA"
+LIBERAR_MESA_SIN_COBRO = "LIBERAR_MESA_SIN_COBRO"
 ABRIR_CAJA = "ABRIR_CAJA"
 REGISTRAR_MOVIMIENTO_CAJA = "REGISTRAR_MOVIMIENTO_CAJA"
 CERRAR_CAJA = "CERRAR_CAJA"
@@ -28,6 +29,11 @@ ACCIONES_CATALOGO = [
         "codigo": CANCELAR_PRODUCTO_EN_COMANDA,
         "label": "Cancelar producto en comandera",
         "descripcion": "Permite cancelar o reducir líneas ya enviadas a cocina. No se concede a COCINA por defecto.",
+    },
+    {
+        "codigo": LIBERAR_MESA_SIN_COBRO,
+        "label": "Liberar mesa sin cobro",
+        "descripcion": "Cierra un pedido abierto sin productos activos (p. ej. todo cancelado) y libera la mesa.",
     },
     {
         "codigo": ABRIR_CAJA,
@@ -80,6 +86,7 @@ ROLE_DEFAULT_ACCIONES = {
         ABRIR_CAJA,
         REGISTRAR_MOVIMIENTO_CAJA,
         CERRAR_CAJA,
+        LIBERAR_MESA_SIN_COBRO,
         TESORERIA_VER,
         TESORERIA_REGISTRAR_GASTO,
     ],

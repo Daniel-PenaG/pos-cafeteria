@@ -14,6 +14,7 @@ from app.schemas.pedido import (
     PedidoLineaCancelar,
     PedidoClienteUpdate,
     PedidoCobrar,
+    PedidoLiberar,
     ComboPedidoCreate,
     DetallePedidoLinea,
 )
@@ -25,6 +26,7 @@ from app.services.pedido_service import (
     agregar_linea_pedido_con_respuesta,
     agregar_combo_pedido,
     cobrar_pedido,
+    liberar_pedido_sin_cobro,
     confirmar_comanda_pedido,
     listar_pedidos_activos_resumen,
     pedido_respuesta,
@@ -345,6 +347,21 @@ def confirmar_comanda(
     db.commit()
     db.refresh(pedido)
     return pedido_respuesta_lectura(db, pedido)
+
+
+@router.post("/{id_pedido}/liberar")
+def liberar_mesa_sin_cobro(
+    id_pedido: int,
+    data: PedidoLiberar,
+    db: Session = Depends(get_db),
+    current: UsuarioModel = Depends(get_current_user),
+):
+    return liberar_pedido_sin_cobro(
+        db,
+        id_pedido,
+        current,
+        motivo=data.motivo,
+    )
 
 
 @router.post("/{id_pedido}/cobrar", response_model=VentaResponse)

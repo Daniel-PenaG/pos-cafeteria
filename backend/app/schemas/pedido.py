@@ -113,6 +113,10 @@ class PedidoClienteUpdate(BaseModel):
     id_cliente: Optional[int] = None
 
 
+class PedidoLiberar(BaseModel):
+    motivo: Optional[str] = Field(None, max_length=300)
+
+
 class PedidoCobrar(BaseModel):
     id_usuario: Optional[int] = None
     forma_pago: str

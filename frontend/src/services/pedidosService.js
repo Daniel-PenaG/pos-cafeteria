@@ -102,6 +102,15 @@ export async function cobrarPedido(idPedido, data) {
   return res.data;
 }
 
+export async function liberarPedidoSinCobro(idPedido, motivo = null) {
+  const res = await api.post(
+    `/pedidos/${idPedido}/liberar`,
+    { motivo },
+    { headers: getAuthHeader() }
+  );
+  return res.data;
+}
+
 export async function getComandaPendientes(options = {}) {
   const res = await api.get("/comandera/pendientes", {
     headers: getAuthHeader(),

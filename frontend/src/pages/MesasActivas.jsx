@@ -2,17 +2,38 @@ import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import PageHeader from "../components/PageHeader";
 import ElapsedTimer from "../components/ElapsedTimer";
-import { getPedidosActivos } from "../services/pedidosService";
+import OperationalConfirmModal from "../components/OperationalConfirmModal";
+import { getPedidosActivos, liberarPedidoSinCobro } from "../services/pedidosService";
+import { invalidateMesasActivas } from "../cache/operationalCaches";
+import { useAuthStore } from "../store/authStore";
+import { ACCION_LIBERAR_MESA_SIN_COBRO, hasAction } from "../config/permissions";
+import { toastError, toastSuccess } from "../store/toastStore";
+import { formatApiError } from "../utils/apiError";
+import { esLineaCancelada, lineasActivas } from "../utils/lineaPedidoAccion";
 import { formatDuration } from "../utils/formatDuration";
 
 function fmt(n) {
   return `$${Number(n).toFixed(2)}`;
 }
 
+function puedeLiberarPedido(p) {
+  if (!p?.id_pedido) return false;
+  return lineasActivas(p.lineas || []).length === 0;
+}
+
 export default function MesasActivas() {
+  const user = useAuthStore((s) => s.user);
   const [pedidos, setPedidos] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
   const [seleccionado, setSeleccionado] = useState(null);
+  const [liberarConfirm, setLiberarConfirm] = useState(null);
+
+  const puedeLiberar = hasAction(
+    user?.rol,
+    ACCION_LIBERAR_MESA_SIN_COBRO,
+    user?.permisos_acciones
+  );
 
   const cargar = useCallback(async () => {
     try {
@@ -38,6 +59,39 @@ export default function MesasActivas() {
     const id = setInterval(cargar, 30000);
     return () => clearInterval(id);
   }, [cargar]);
+
+  const pedirLiberarMesa = useCallback((pedido) => {
+    if (!pedido || !puedeLiberarPedido(pedido)) return;
+    const etiqueta = pedido.para_llevar
+      ? "pedido para llevar"
+      : `mesa ${pedido.numero_mesa}`;
+    setLiberarConfirm({
+      pedido,
+      message: `¿Liberar la ${etiqueta} sin cobro?\n\nSolo aplica cuando no quedan productos activos (todo cancelado o cuenta en $0).`,
+    });
+  }, []);
+
+  const ejecutarLiberar = async () => {
+    const pedido = liberarConfirm?.pedido;
+    if (!pedido) return;
+    try {
+      setBusy(true);
+      await liberarPedidoSinCobro(pedido.id_pedido, "Desde mesas activas");
+      invalidateMesasActivas();
+      toastSuccess(
+        pedido.para_llevar
+          ? "Pedido para llevar liberado."
+          : `Mesa ${pedido.numero_mesa} liberada.`
+      );
+      setLiberarConfirm(null);
+      setSeleccionado(null);
+      await cargar();
+    } catch (err) {
+      toastError(formatApiError(err, "No se pudo liberar la mesa"));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   if (loading) return <div className="loading-state">Cargando mesas…</div>;
 
@@ -145,8 +199,19 @@ export default function MesasActivas() {
 
               <ul style={{ margin: 0, paddingLeft: "1.1rem", fontSize: "0.9rem" }}>
                 {seleccionado.lineas?.map((l) => (
-                  <li key={l.id_detalle_pedido} style={{ marginBottom: "0.35rem" }}>
+                  <li
+                    key={l.id_detalle_pedido}
+                    style={{
+                      marginBottom: "0.35rem",
+                      opacity: esLineaCancelada(l) ? 0.65 : 1,
+                    }}
+                  >
                     {l.nombre_producto} × {l.cantidad}
+                    {esLineaCancelada(l) && (
+                      <span className="badge badge--danger" style={{ marginLeft: "0.35rem" }}>
+                        cancelado
+                      </span>
+                    )}
                     {l.nombre_promocion && (
                       <span className="badge badge--ok" style={{ marginLeft: "0.35rem" }}>
                         {l.nombre_promocion}
@@ -171,15 +236,42 @@ export default function MesasActivas() {
                 ))}
               </ul>
 
-              <div style={{ marginTop: "1rem" }}>
+              <div
+                style={{
+                  marginTop: "1rem",
+                  display: "flex",
+                  flexWrap: "wrap",
+                  gap: "0.5rem",
+                  alignItems: "center",
+                }}
+              >
                 <Link to={ventasUrl} className="btn btn--primary btn--sm">
                   Abrir ventas de esta mesa
                 </Link>
+                {puedeLiberar && puedeLiberarPedido(seleccionado) && (
+                  <button
+                    type="button"
+                    className="btn btn--secondary btn--sm"
+                    disabled={busy}
+                    onClick={() => pedirLiberarMesa(seleccionado)}
+                  >
+                    Liberar sin cobro
+                  </button>
+                )}
               </div>
             </div>
           )}
         </div>
       )}
+
+      <OperationalConfirmModal
+        open={Boolean(liberarConfirm)}
+        title="Liberar mesa"
+        message={liberarConfirm?.message || ""}
+        confirmLabel="Liberar"
+        onConfirm={ejecutarLiberar}
+        onCancel={() => !busy && setLiberarConfirm(null)}
+      />
     </div>
   );
 }

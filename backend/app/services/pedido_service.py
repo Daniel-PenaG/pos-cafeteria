@@ -833,6 +833,56 @@ def confirmar_comanda_pedido(db: Session, pedido: PedidoModel) -> int:
     return enviadas
 
 
+MSG_LIBERAR_CON_PRODUCTOS = "Hay productos en el pedido. Cobra o cancela antes de liberar la mesa."
+MSG_LIBERAR_YA_CERRADO = "El pedido ya fue cobrado o liberado."
+
+
+def liberar_pedido_sin_cobro(
+    db: Session,
+    pedido_id: int,
+    current: UsuarioModel,
+    *,
+    motivo: str | None = None,
+) -> dict:
+    """Cierra pedido ABIERTO sin líneas activas (mesa liberada, sin venta)."""
+    from app.constants.acciones import LIBERAR_MESA_SIN_COBRO
+    from app.constants import auditoria as A
+    from app.exceptions import AccesoNegadoException, DatosInvalidosException, RecursoNoEncontradoException
+    from app.services.auditoria_service import registrar_auditoria
+    from app.services.pedido_locks import lock_pedido
+    from app.utils.acciones import tiene_accion
+    from app.utils.permisos import exigir_modulo_pedido
+
+    if not tiene_accion(current, LIBERAR_MESA_SIN_COBRO):
+        raise AccesoNegadoException("No tienes permiso para liberar mesas sin cobro")
+
+    pedido = lock_pedido(db, pedido_id)
+    if not pedido:
+        raise RecursoNoEncontradoException("Pedido no encontrado")
+    exigir_modulo_pedido(current, bool(pedido.para_llevar))
+    if pedido.estado != "ABIERTO":
+        raise DatosInvalidosException(MSG_LIBERAR_YA_CERRADO)
+    if any(_linea_participa_en_ticket(d) for d in (pedido.detalles or [])):
+        raise DatosInvalidosException(MSG_LIBERAR_CON_PRODUCTOS)
+
+    pedido.estado = "CANCELADO"
+    registrar_auditoria(
+        db,
+        usuario=current,
+        accion=A.PEDIDO_LIBERADO,
+        entidad="pedido",
+        entidad_id=pedido.id_pedido,
+        detalles={
+            "numero_mesa": pedido.numero_mesa,
+            "para_llevar": bool(pedido.para_llevar),
+            "motivo": (motivo or "").strip() or None,
+        },
+        origen="VENTAS",
+    )
+    db.commit()
+    return pedido_vacio_mesa(pedido.numero_mesa, int(current.id_usuario), bool(pedido.para_llevar))
+
+
 def cobrar_pedido(
     db: Session,
     pedido: PedidoModel,

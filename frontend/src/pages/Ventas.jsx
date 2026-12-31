@@ -15,6 +15,7 @@ import {
   eliminarLineaPedido,
   cobrarPedido,
   confirmarComandaPedido,
+  liberarPedidoSinCobro,
 } from "../services/pedidosService";
 import {
   calcularPromocion,
@@ -28,7 +29,12 @@ import {
   previewPuntos,
 } from "../services/clientesService";
 import { useAuthStore } from "../store/authStore";
-import { isAdmin, canCancelarProductoEnComanda } from "../config/permissions";
+import {
+  isAdmin,
+  canCancelarProductoEnComanda,
+  hasAction,
+  ACCION_LIBERAR_MESA_SIN_COBRO,
+} from "../config/permissions";
 import PageHeader from "../components/PageHeader";
 import CancelacionLineaModal from "../components/CancelacionLineaModal";
 import QrCodeDisplay from "../components/QrCodeDisplay";
@@ -296,6 +302,13 @@ export default function Ventas({ modoParaLlevar = false }) {
     lineasPendientesConfirmar.length > 0
       ? lineasPendientesConfirmar.length
       : borradorLineas.length;
+
+  const puedeLiberarMesa =
+    Boolean(pedido?.id_pedido) &&
+    carritoActivo.length === 0 &&
+    borradorLineas.length === 0 &&
+    Boolean(numeroMesa) &&
+    hasAction(usuario?.rol, ACCION_LIBERAR_MESA_SIN_COBRO, usuario?.permisos_acciones);
 
   const refrescarMesasActivas = useCallback(async (force = true) => {
     try {
@@ -765,6 +778,56 @@ export default function Ventas({ modoParaLlevar = false }) {
     }
 
     abrirCobroModal();
+  };
+
+  const handleLiberarMesa = async () => {
+    if (!pedido?.id_pedido || !numeroMesa || loading) return;
+    if (carritoActivo.length > 0) {
+      toastError("Aún hay productos activos. Cobra o cancela las líneas primero.");
+      return;
+    }
+    if (borradorLineas.length > 0) {
+      toastError("Hay productos sin guardar en el pedido. Quítalos antes de liberar.");
+      return;
+    }
+    const ok = await askOperConfirm({
+      title: "Liberar mesa",
+      message: modoParaLlevar
+        ? "¿Cerrar este pedido sin cobro? No se registra venta."
+        : `¿Liberar mesa ${numeroMesa} sin cobro? Úsalo cuando todo quedó cancelado o la cuenta es $0.`,
+      confirmLabel: "Liberar mesa",
+    });
+    if (!ok) return;
+    try {
+      setLoading(true);
+      await liberarPedidoSinCobro(pedido.id_pedido);
+      pedidoEpochRef.current += 1;
+      setBorradorPorClave((prev) => {
+        const next = { ...prev };
+        delete next[borradorClave];
+        return next;
+      });
+      const mesaRef = numeroMesa;
+      setPedido(null);
+      setCantidadEdit({});
+      if (modoParaLlevar) {
+        await cargarPedidoMesa(MESA_PARA_LLEVAR, true);
+      } else {
+        setNumeroMesa(null);
+        setMesasActivas((prev) => {
+          const next = { ...prev };
+          if (mesaRef) delete next[mesaRef];
+          return next;
+        });
+      }
+      invalidateMesasActivas();
+      await refrescarMesasActivas(true);
+      toastSuccess(modoParaLlevar ? "Pedido liberado." : `Mesa ${mesaRef} liberada.`);
+    } catch (err) {
+      toastError(formatApiError(err, "No se pudo liberar la mesa"));
+    } finally {
+      setLoading(false);
+    }
   };
 
   const cerrarCobroModal = () => {
@@ -1910,6 +1973,18 @@ export default function Ventas({ modoParaLlevar = false }) {
             >
               <HiOutlineCheckBadge className="size-5 shrink-0" aria-hidden />
               Confirmar pedido / Enviar a comandera ({lineasPendientesConfirmar.length})
+            </button>
+          )}
+          {puedeLiberarMesa && (
+            <button
+              type="button"
+              className="btn btn--secondary inline-flex w-full items-center justify-center gap-2"
+              style={{ marginTop: "0.75rem", padding: "0.75rem" }}
+              onClick={handleLiberarMesa}
+              disabled={loading || hayPendienteComanda}
+            >
+              <HiOutlineXMark className="size-5 shrink-0" aria-hidden />
+              Liberar mesa (sin cobro)
             </button>
           )}
           <button
